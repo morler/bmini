@@ -13,6 +13,8 @@ blood build -o bmini     # build native binary
 ./bmini -version         # smoke-check binary
 ```
 
+`blood lint` is wired into CI and lefthook pre-commit (alongside `blood check`); existing warning rules are allowed in `blood-lint.json`.
+
 ## Layout
 
 - `package.blood` / `package.lock`: Blood package manifest (`entry: "mini.main"`, `src: "src"`) and locked dependency graph.

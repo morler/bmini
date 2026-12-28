@@ -35,6 +35,7 @@ jobs:
       - run: blood --version
       - run: blood pkg fetch
       - run: blood check
+      - run: blood lint
       - run: blood test
       - run: blood build -o bmini
       - run: ./bmini -version

@@ -76,6 +76,8 @@ dependencies pinned in `package.lock`.
     blood build -o bmini     # build native binary
     strip bmini              # optional (Blood strips release binaries by default)
 
+`blood check` and `blood lint` run in CI and lefthook pre-commit (`blood check && blood test` on pre-push); existing `blood lint` warning rules are allowed in `blood-lint.json`.
+
 ## Usage
 
     bmini                    interactive session
