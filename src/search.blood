@@ -400,7 +400,7 @@ pub fn search_url(href: str) -> str {
     try {
         std.url.query_param(query, "uddg")?
     } catch {
-        std.NotFound { .. } => "",
+        std.NotFound { .. } => return "",
         std.Malformed { .. } => u.clone(),
     }
 }

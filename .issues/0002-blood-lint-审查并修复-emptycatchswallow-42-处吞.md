@@ -1,13 +1,14 @@
 ---
 id: 2
 title: 'blood lint: 审查并修复 empty_catch_swallow 42 处吞错'
-status: open
+status: closed
 priority: medium
 labels:
     - bug
 created: "2026-12-28"
 updated: "2026-12-28"
-change: kslwlvyqvukqnrkuyuxkrwrkpwpyztww
+closed: "2026-12-28"
+change: urtuvkymwzyswvwrsvoytwslwwulwrtm
 ---
 
 background: `blood lint` 报告 42 处 `empty_catch_swallow` warning（当前在 `blood-lint.json` 中被 allow）。catch 分支静默吞错并返回 `()` 或 `""`。
@@ -23,3 +24,7 @@ background: `blood lint` 报告 42 处 `empty_catch_swallow` warning（当前在
 任务：逐处判断是合理兜底（忽略返回值）还是应传播/记录错误；修复后从 `blood-lint.json` allow 中移除 `empty_catch_swallow` 并验证。
 
 验收：`blood lint` 无 empty_catch_swallow warning；`blood check` 与 `blood test`（344 passed）通过；`blood-lint.json` 移除对应规则。
+
+## Note 2026-12-28
+
+已全部修复：45 处 empty_catch_swallow（issue 原记 42 处，tty_tests.blood:72 一块有 4 臂；config.blood 两臂同默认值合并计 1 处改写）统一改为 `f() ?? 默认值`（search_url 的 NotFound 臂改为 `return ""`）。未新增日志、未改成向上传播。blood-lint.json 移除 empty_catch_swallow。blood lint exit 0（0 warning / 0 empty_catch_swallow），blood check 通过，blood test 344 passed，blood build 通过。

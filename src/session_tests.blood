@@ -614,7 +614,7 @@ test "session export" {
             let default_err = export_err_text(mut st, history, "")
             assert !default_err.is_empty()
             assert default_err.contains(want_default)
-            let _ = try { std.sys.Fs.remove(want_default)? } catch { std.sys.IoError { .. } => () }
+            let _ = std.sys.Fs.remove(want_default) ?? ()
         }
     }
 }

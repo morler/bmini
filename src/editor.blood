@@ -829,9 +829,7 @@ pub fn ed_sink_write(mut sink: EditorSink, text: str) needs { std.sys.Stdio } {
     if sink.kind is .Buffer {
         sink.buf.push_str(text)
     } else if sink.kind is .Stdio {
-        let _ = try { std.sys.Stdio.write_out(text)? } catch {
-            std.sys.IoError { .. } => (),
-        }
+        let _ = std.sys.Stdio.write_out(text) ?? ()
     }
 }
 

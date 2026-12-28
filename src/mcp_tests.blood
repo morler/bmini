@@ -304,7 +304,7 @@ test "mcp stdio client end to end" {
             assert !(std.sys.Fs.exists(marker_path) ?? true)
 
             let mgr = mcp_init(proj_path, true)
-            let marker_text = try { std.sys.Fs.read_text(marker_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+            let marker_text = std.sys.Fs.read_text(marker_path) ?? ""
             assert marker_text == "ok"
             let tools = mcp_list_tools(mgr)
             assert tools.len() == 7

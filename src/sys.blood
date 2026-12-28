@@ -44,9 +44,7 @@ pub fn sys_terminal_setup() -> Option<std.sys.TtyMode> needs { std.sys.Tty } {
 pub fn sys_restore(mode: Option<std.sys.TtyMode> = Option.None) needs { std.sys.Tty } {
     if mode is .Some(saved) {
         let fd = std.os.from_raw(0)
-        let _ = try { std.sys.Tty.restore(fd, saved)? } catch {
-            std.sys.IoError { .. } => ()
-        }
+        let _ = std.sys.Tty.restore(fd, saved) ?? ()
         let _ = std.os.into_raw(move fd)
     }
 }

@@ -40,15 +40,11 @@ pub fn CmdInput.new() -> CmdInput {
 }
 
 priv fn cmd_write_out(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_out(s)? } catch {
-        std.sys.IoError { .. } => ()
-    }
+    let _ = std.sys.Stdio.write_out(s) ?? ()
 }
 
 priv fn cmd_write_err(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_err_bytes(s)? } catch {
-        std.sys.IoError { .. } => ()
-    }
+    let _ = std.sys.Stdio.write_err_bytes(s) ?? ()
 }
 
 priv fn cmd_print_err(s: str) needs { std.sys.Stdio } {

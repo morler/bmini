@@ -171,12 +171,7 @@ pub fn cfg_write_data(data: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.
 
 // cfg_key_file returns the trimmed contents of ~/.config/mini/key, or "".
 pub fn cfg_key_file() -> str needs { std.sys.Env, std.sys.Fs } {
-    let content: str = try {
-        std.sys.Fs.read_text(cfg_key_path())?
-    } catch {
-        std.sys.IoError { .. } => "",
-        std.Malformed { .. } => "",
-    }
+    let content: str = std.sys.Fs.read_text(cfg_key_path()) ?? ""
     std.text.trim(content)
 }
 

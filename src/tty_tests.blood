@@ -65,15 +65,7 @@ priv fn tty_t_load_saved() -> Vec<std.json.Value> needs { std.sys.Env, std.sys.F
 
 priv fn tty_t_load_config_any() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     let cfg = Config {}
-    let _ = try {
-        load_config_into(mut cfg, Option.None)?
-        ()
-    } catch {
-        MiniError.Message { .. } => (),
-        MiniError.NoKey { .. } => (),
-        MiniError.Cancelled => (),
-        MiniError.Exit { .. } => (),
-    }
+    let _ = load_config_into(mut cfg, Option.None) ?? ()
     cfg
 }
 

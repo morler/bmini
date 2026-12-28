@@ -201,9 +201,7 @@ pub fn watch_keys(raw: [u8], source_closed: bool) -> (str, bool) {
 }
 
 priv fn tty_write_out(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_out(s)? } catch {
-        std.sys.IoError { .. } => ()
-    }
+    let _ = std.sys.Stdio.write_out(s) ?? ()
 }
 
 priv fn tty_print_err(s: str) needs { std.sys.Stdio } {
@@ -399,9 +397,7 @@ priv fn tty_arg_specs(names: Vec<str>, app: AppState) -> Vec<EditorArgSpec> need
 
 priv fn tty_need_nl(mut app: AppState) needs { std.sys.Stdio } {
     if !app.ui.ended_nl {
-        let _ = try { std.sys.Stdio.write_err_bytes("\n")? } catch {
-            std.sys.IoError { .. } => ()
-        }
+        let _ = std.sys.Stdio.write_err_bytes("\n") ?? ()
         app.ui.ended_nl = true
     }
 }

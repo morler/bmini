@@ -485,12 +485,12 @@ pub fn write_file_atomic_mode(path: str, data: [u8], mode: u32) needs { std.sys.
     }
     std.sys.Fs.close_quiet(move fd)
     if !w_ok {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(tmp) ?? ()
         fail err_msg("write failed: $path")
     }
     try { std.sys.Fs.rename(tmp, path)? } catch {
         std.sys.IoError { .. } => {
-            let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+            let _ = std.sys.Fs.remove(tmp) ?? ()
             fail err_msg("rename failed: $path")
         }
     }

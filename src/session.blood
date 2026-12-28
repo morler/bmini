@@ -196,7 +196,7 @@ priv fn write_atomic_text_mode(path: str, text: str, mode: u32) -> bool needs { 
     }
     std.sys.Fs.close_quiet(move fd)
     if !ok {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(tmp) ?? ()
         return false
     }
     let renamed = try {
@@ -206,7 +206,7 @@ priv fn write_atomic_text_mode(path: str, text: str, mode: u32) -> bool needs { 
         std.sys.IoError { .. } => false
     }
     if !renamed {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(tmp) ?? ()
         return false
     }
     true
@@ -1051,7 +1051,7 @@ pub fn export_session(mut st: SessionState, history: Vec<std.json.Value>, path: 
     }
     std.sys.Fs.close_quiet(move fd)
     if !ok {
-        let _ = try { std.sys.Fs.remove(target)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(target) ?? ()
         return fail err_msg("$target: write failed")
     }
     target
@@ -1227,7 +1227,5 @@ pub fn hist_append(line: str) needs { std.sys.Env, std.sys.Fs } {
         out.push(hist_escape(l))
         out.push("\n")
     }
-    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(out))? } catch {
-        std.sys.IoError { .. } => (),
-    }
+    let _ = std.sys.Fs.write(path, std.bytes.of_str(out)) ?? ()
 }

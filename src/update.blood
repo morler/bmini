@@ -305,12 +305,12 @@ pub fn replace_executable(target_path: str, data: [u8]) -> () needs { std.sys.Fs
         std.sys.IoError { .. } => false,
     }
     if !write_ok || !close_ok {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(tmp) ?? ()
         fail err_msg("write temp file failed: $tmp")
     }
     if std.os.windows() {
         let backup = "${target_path}.old"
-        let _ = try { std.sys.Fs.remove(backup)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(backup) ?? ()
         let has_target = try { std.sys.Fs.exists(target_path)? } catch { std.sys.IoError { .. } => false }
         if has_target {
             let moved = try {
@@ -320,7 +320,7 @@ pub fn replace_executable(target_path: str, data: [u8]) -> () needs { std.sys.Fs
                 std.sys.IoError { .. } => false,
             }
             if !moved {
-                let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+                let _ = std.sys.Fs.remove(tmp) ?? ()
                 fail err_msg("install to $target_path failed")
             }
         }
@@ -332,12 +332,12 @@ pub fn replace_executable(target_path: str, data: [u8]) -> () needs { std.sys.Fs
         }
         if !installed {
             if has_target {
-                let _ = try { std.sys.Fs.rename(backup, target_path)? } catch { std.sys.IoError { .. } => () }
+                let _ = std.sys.Fs.rename(backup, target_path) ?? ()
             }
-            let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+            let _ = std.sys.Fs.remove(tmp) ?? ()
             fail err_msg("install to $target_path failed")
         }
-        let _ = try { std.sys.Fs.remove(backup)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(backup) ?? ()
         return ()
     }
     let renamed = try {
@@ -347,19 +347,19 @@ pub fn replace_executable(target_path: str, data: [u8]) -> () needs { std.sys.Fs
         std.sys.IoError { .. } => false,
     }
     if !renamed {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.remove(tmp) ?? ()
         fail err_msg("install to $target_path failed")
     }
 }
 
 priv fn current_exe_path() -> str needs { std.sys.Fs, std.sys.Env } fails { MiniError } {
-    let proc_exe = try { std.sys.Fs.resolve("/proc/self/exe")? } catch { std.sys.IoError { .. } => "" }
+    let proc_exe = std.sys.Fs.resolve("/proc/self/exe") ?? ""
     if !proc_exe.is_empty() { return proc_exe }
     let args = std.os.args()
     if args.len() > 0u64 {
         let a0: str = args[0].clone()
         if a0.contains("/") {
-            let resolved = try { std.sys.Fs.resolve(a0)? } catch { std.sys.IoError { .. } => "" }
+            let resolved = std.sys.Fs.resolve(a0) ?? ""
             if !resolved.is_empty() { return resolved }
         }
         if std.sys.which(a0, std.sys.WhichMode.BinaryOnly) is .Some(p) {

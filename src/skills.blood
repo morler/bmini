@@ -43,9 +43,7 @@ pub fn git_root(dir: str) -> str needs { std.sys.Fs } {
         if found {
             break cur
         }
-        let parent = try { std.path.parent(cur)? } catch {
-            NotFound { .. } => ""
-        }
+        let parent = std.path.parent(cur) ?? ""
         if parent.is_empty() || parent == cur {
             break ""
         }
@@ -373,9 +371,7 @@ pub fn project_walk_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
         if d == target {
             break
         }
-        let parent = try { std.path.parent(d)? } catch {
-            NotFound { .. } => ""
-        }
+        let parent = std.path.parent(d) ?? ""
         if parent.is_empty() || parent == d {
             break
         }
@@ -478,10 +474,7 @@ pub fn skill_deactivate(mut active_skills: Vec<str>, name: str) -> bool {
         }
     }
     if found is .Some(i) {
-        let gone = try { active_skills.remove(i)? } catch {
-            NotFound { .. } => ""
-        }
-        let _ = gone
+        let _ = active_skills.remove(i) ?? ""
         return true
     }
     false

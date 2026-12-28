@@ -8,15 +8,11 @@ namespace mini
 // ============================================================================
 
 priv fn cli_out(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_out(s)? } catch {
-        std.sys.IoError { .. } => ()
-    }
+    let _ = std.sys.Stdio.write_out(s) ?? ()
 }
 
 priv fn cli_err_raw(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_err_bytes(s)? } catch {
-        std.sys.IoError { .. } => ()
-    }
+    let _ = std.sys.Stdio.write_err_bytes(s) ?? ()
 }
 
 priv fn cli_err(s: str) needs { std.sys.Stdio } {

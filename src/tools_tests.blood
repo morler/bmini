@@ -527,7 +527,7 @@ test "TestShellMergesStderr" {
 test "TestShellPath" {
     provide { std.sys.Host } {
         let out = shell("env", 5i64)?
-        let exe = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+        let exe = std.sys.Process.self_path() ?? ""
         if !exe.is_empty() {
             let dir = path_dir(exe)
             assert out.contains("PATH=${dir}:")
