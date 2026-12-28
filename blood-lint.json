@@ -1,6 +1,5 @@
 {
   "allow": [
-    "clone_in_loop",
     "redundant_self_copy",
     "conditional_assert",
     "assertless_test"

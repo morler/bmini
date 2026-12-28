@@ -354,7 +354,7 @@ priv fn cmd_pick(
     let done = false
     while !done {
         let key = input.next_key()
-        let action = pick_step(mut st, items.clone(), key)
+        let action = pick_step(mut st, items, key)
         match action {
             PickAction.None => {}
             PickAction.Finish => {
@@ -363,7 +363,7 @@ priv fn cmd_pick(
                 done = true
             }
             PickAction.Redraw => {
-                let lines = pick_frame(title.clone(), items.clone(), st.clone(), width.to_i64())
+                let lines = pick_frame(title, items, st, width.to_i64())
                 cmd_write_out(pick_paint(false, rows, lines.clone()))
                 rows = lines.len()
             }
@@ -797,10 +797,11 @@ priv fn cmd_thinking(
     let levels = model_levels(app.cfg.clone(), app.model_cache.clone())
     let items: Vec<PickItem> = []
     let current: i64 = 0
+    let effort = think_normalize(app.cfg.effort)
     for i in 0..levels.len() {
         let l = levels[i].clone()
         items.push(PickItem { label: l.clone(), note: "" })
-        if think_normalize(l) == think_normalize(app.cfg.effort.clone()) {
+        if think_normalize(l) == effort {
             current = i.to_i64()
         }
     }
@@ -1556,10 +1557,10 @@ priv fn cmd_skills(
     }
     // Interactive picker loop.
     while true {
-        let trusted = is_project_trusted(cwd.clone())
-        let skills = discover_skills(cwd.clone(), trusted)
+        let trusted = is_project_trusted(cwd)
+        let skills = discover_skills(cwd, trusted)
         let untrusted_proj = if !trusted {
-            project_only_skills(cwd.clone())
+            project_only_skills(cwd)
         } else {
             []
         }
@@ -1581,7 +1582,7 @@ priv fn cmd_skills(
                 parts.push(sk.desc.clone())
             }
             parts.push(sk.source.clone())
-            if skill_is_active_state(app.clone(), sk.name.clone()) {
+            if skill_is_active_state(app, sk.name) {
                 parts.push("active")
             }
             items.push(PickItem { label: sk.name.clone(), note: std.text.join(parts, " · ") })
@@ -1599,7 +1600,7 @@ priv fn cmd_skills(
         let idx = picked ?? 0u64
         if has_trust_row && idx == 0 {
             let res: Result<(), MiniError> = try {
-                trust_project(cwd.clone())?
+                trust_project(cwd)?
                 Result.Ok(())
             } catch {
                 e => Result.Err(e)
@@ -1609,7 +1610,7 @@ priv fn cmd_skills(
                 return CmdOutcome.Handled
             }
             app.system_prompt_cache = .None
-            cmd_print_err("trusted ${trust_root(cwd.clone())}")
+            cmd_print_err("trusted ${trust_root(cwd)}")
             continue
         }
         if has_trust_row {
@@ -1694,10 +1695,10 @@ priv fn cmd_undo(mut app: AppState) needs { std.sys.Fs, std.sys.Env, std.sys.Std
     let cwd = current_dir()
     let home = home_dir()
     for p in pair.0 {
-        cmd_print_err("restored ${short_path(p, cwd.clone(), home.clone())}")
+        cmd_print_err("restored ${short_path(p, cwd, home)}")
     }
     for p in pair.1 {
-        cmd_print_err("removed ${short_path(p, cwd.clone(), home.clone())}")
+        cmd_print_err("removed ${short_path(p, cwd, home)}")
     }
 }
 

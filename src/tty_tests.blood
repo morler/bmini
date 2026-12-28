@@ -102,7 +102,7 @@ test "tty TestSlashNamesComplete" {
         "/new", "/clear", "/resume", "/name", "/session", "/status", "/fork", "/clone", "/compact",
         "/undo", "/copy", "/export", "/reload", "/hotkeys", "/code", "/reasoning", "/show-thinking",
         "/help", "/quit", "/exit"] {
-        assert tty_t_contains(names.clone(), name)
+        assert tty_t_contains(names, name)
     }
     assert !tty_t_contains(names, "/think")
 }

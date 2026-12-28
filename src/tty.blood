@@ -383,7 +383,7 @@ priv fn tty_arg_specs(names: Vec<str>, app: AppState) -> Vec<EditorArgSpec> need
 } {
     let specs: Vec<EditorArgSpec> = []
     for n in names {
-        let args = cmd_slash_args(n.clone(), app.clone())
+        let args = cmd_slash_args(n, app)
         if !args.is_empty() {
             specs.push(EditorArgSpec { command: n.clone(), args })
         }

@@ -105,31 +105,31 @@ test "slash menu and completion" {
             assert menu[i].label == defs[i].name
             assert !menu[i].note.is_empty()
             labels.push(menu[i].label.clone())
-            assert cmd_t_contains(all.clone(), defs[i].name.clone())
-            for a in defs[i].aliases.clone() {
-                assert cmd_t_contains(all.clone(), a.clone())
-                for label in labels.clone() {
+            assert cmd_t_contains(all, defs[i].name)
+            for a in defs[i].aliases {
+                assert cmd_t_contains(all, a)
+                for label in labels {
                     if label != a {
-                        assert !label.starts_with(a.clone())
+                        assert !label.starts_with(a)
                     }
                 }
             }
         }
-        assert !cmd_t_contains(all.clone(), "/think")
+        assert !cmd_t_contains(all, "/think")
         assert !cmd_t_contains(all, "//think")
 
         let model_args = cmd_slash_args("/model", app0.clone())
         for want in ["m1", "m2", "opencode/", "clinepass/", "codex/", "supergrok/", "openrouter/"] {
-            assert cmd_t_contains(model_args.clone(), want)
+            assert cmd_t_contains(model_args, want)
         }
         for cmd in ["/thinking", "/effort"] {
-            let args = cmd_slash_args(cmd, app0.clone())
-            let levels = model_levels(app0.cfg.clone(), app0.model_cache.clone())
+            let args = cmd_slash_args(cmd, app0)
+            let levels = model_levels(app0.cfg, app0.model_cache)
             assert std.text.join(args, ",") == std.text.join(levels, ",")
         }
         let login_args = cmd_slash_args("/login", app0.clone())
         for want in ["opencode", "clinepass", "codex", "supergrok", "openrouter"] {
-            assert cmd_t_contains(login_args.clone(), want)
+            assert cmd_t_contains(login_args, want)
         }
         let logout_args = cmd_slash_args("/logout", app0.clone())
         assert logout_args.len() == 1 && logout_args[0] == "openrouter"

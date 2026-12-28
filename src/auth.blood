@@ -1265,7 +1265,7 @@ pub fn grok_device_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: 
             ("client_id", eps.grok_client_id.clone()),
             ("device_code", dc.device_code.clone()),
         ])
-        let (tr, status2) = oauth_post_token(eps.grok_token_url.clone(), poll_form)?
+        let (tr, status2) = oauth_post_token(eps.grok_token_url, poll_form)?
         if status2 == 200u16 && !tr.access_token.is_empty() {
             let tok = OAuthToken {
                 access_token: tr.access_token,

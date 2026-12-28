@@ -501,7 +501,7 @@ pub fn compact_with(
     ]))
     let outcome: Result<(str, Usage), MiniError> = loop (refreshed: bool = false) {
         let auth_res: Result<(Config, str), MiniError> = try {
-            Result.Ok(agent_auth_cfg(app.cfg.clone(), refreshed)?)
+            Result.Ok(agent_auth_cfg(app.cfg, refreshed)?)
         } catch {
             e => Result.Err(e)
         }
@@ -509,7 +509,7 @@ pub fn compact_with(
             .Ok(pair) => pair,
             .Err(e) => break Result.Err(e),
         }
-        let tool_defs = offered_tools(app.code_mode, app.mcp_tools.clone())
+        let tool_defs = offered_tools(app.code_mode, app.mcp_tools)
         let res: Result<(str, Usage), MiniError> = try {
             Result.Ok(complete_chat_with_tools(cfg.clone(), account_id, msgs, tool_defs)?)
         } catch {
@@ -625,7 +625,7 @@ priv fn run_subagent_core(
     for _step in 0..max_steps {
         let outcome: Result<StreamResult, MiniError> = loop (refreshed: bool = false) {
             let auth_res: Result<(Config, str), MiniError> = try {
-                Result.Ok(agent_auth_cfg(app.cfg.clone(), refreshed)?)
+                Result.Ok(agent_auth_cfg(app.cfg, refreshed)?)
             } catch {
                 e => Result.Err(e)
             }
@@ -635,9 +635,9 @@ priv fn run_subagent_core(
             }
             let stream_res: Result<StreamResult, MiniError> = try {
                 Result.Ok(stream_chat_with_tools(
-                    cfg.clone(),
+                    cfg,
                     account_id,
-                    sys.clone(),
+                    sys,
                     history,
                     sub_tools,
                     |_s: str| { let _ = _s },
@@ -873,7 +873,7 @@ priv fn agent_stream_step(
     })
     let outcome: Result<StreamResult, MiniError> = loop (refreshed: bool = false) {
         let auth_res: Result<(Config, str), MiniError> = try {
-            Result.Ok(agent_auth_cfg(app.cfg.clone(), refreshed)?)
+            Result.Ok(agent_auth_cfg(app.cfg, refreshed)?)
         } catch {
             e => Result.Err(e)
         }
@@ -881,12 +881,12 @@ priv fn agent_stream_step(
             .Ok(pair) => pair,
             .Err(e) => break Result.Err(e),
         }
-        let tool_defs = offered_tools(app.code_mode, tool_metas.clone())
+        let tool_defs = offered_tools(app.code_mode, tool_metas)
         let stream_res: Result<StreamResult, MiniError> = try {
             Result.Ok(stream_chat_with_tools(
-                cfg.clone(),
+                cfg,
                 account_id,
-                sys.clone(),
+                sys,
                 history,
                 tool_defs,
                 |s: str| { agent_render_text(render, s) },
@@ -967,7 +967,7 @@ priv fn agent_run_body(
         if agent_cancelled(cancelled) {
             fail MiniError.Cancelled
         }
-        let streamed = agent_stream_step(app, tool_metas.clone(), history, sys.clone())
+        let streamed = agent_stream_step(app, tool_metas, history, sys)
         let AgentStreamOutcome { result, ui, partial_text, partial_reason } = move streamed
         app.ui = ui
         steps += 1
@@ -1006,7 +1006,7 @@ priv fn agent_run_body(
         for _i in 0..calls.len() {
             results.push("")
         }
-        if read_only_batch(calls, tool_metas.clone()) {
+        if read_only_batch(calls, tool_metas) {
             for i in 0..calls.len() {
                 if agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"

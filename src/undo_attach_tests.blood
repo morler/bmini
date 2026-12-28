@@ -482,7 +482,7 @@ test "user message truncates directory listings after 200 entries" {
         std.sys.Fs.make_dir_all(entries.clone())?
         for i in 0..201u64 {
             let name = "f${pad3(i)}.txt"
-            std.sys.Fs.write(std.path.join(entries.clone(), name), std.bytes.of_str("x"))?
+            std.sys.Fs.write(std.path.join(entries, name), std.bytes.of_str("x"))?
         }
         let (msg, attached) = build_user_message("list @${entries}")
         assert attached.len() == 1 && attached[0] == entries
