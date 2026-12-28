@@ -29,7 +29,7 @@ priv fn agent_is_file(p: str) -> bool needs { std.sys.Fs } {
     let st_opt: Option<std.sys.Stat> = try {
         Option.Some(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(p))?)
     } catch {
-        _ => Option.None
+        std.sys.IoError { .. } => Option.None
     }
     match st_opt {
         .Some(st) => !(st.kind is std.sys.FileKind.Dir),
@@ -130,7 +130,7 @@ pub fn git_branch(dir: str) -> str needs { std.sys.Process } {
     let out_opt: Option<std.sys.Output> = try {
         Option.Some(std.sys.Process.run_status(cmd)?)
     } catch {
-        _ => Option.None
+        std.sys.IoError { .. } => Option.None
     }
     match out_opt {
         .Some(out) => {
@@ -179,7 +179,8 @@ pub fn build_system_prompt(
         let data_opt: Option<str> = try {
             Option.Some(std.sys.Fs.read_text(p.clone())?)
         } catch {
-            _ => Option.None
+            std.sys.IoError { .. } => Option.None,
+            std.Malformed { .. } => Option.None,
         }
         match data_opt {
             .Some(data) => {
@@ -298,7 +299,7 @@ pub fn save_cut(s: str, max: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sy
         std.sys.Fs.write(path.clone(), std.bytes.of_str(s))?
         true
     } catch {
-        _ => false
+        std.sys.IoError { .. } => false
     }
     if !write_ok {
         return agent_clip(s, max)
@@ -385,7 +386,8 @@ pub fn step_limit() -> u64 needs { std.sys.Env, std.sys.Fs } {
     let parsed: Option<u64> = try {
         Option.Some(std.num.parse_u64(raw)?)
     } catch {
-        _ => Option.None
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
     }
     match parsed {
         .Some(n) => if n < 1u64 { 200u64 } else { n },
@@ -400,7 +402,8 @@ pub fn context_limit() -> i64 needs { std.sys.Env, std.sys.Fs } {
     let parsed: Option<i64> = try {
         Option.Some(std.num.parse_i64(raw)?)
     } catch {
-        _ => Option.None
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
     }
     match parsed {
         .Some(n) => if n < 1i64 { 200000i64 } else { n },
@@ -761,7 +764,7 @@ pub fn run_call(
     let args_opt: Option<std.json.Value> = try {
         Option.Some(std.json.Value.parse(c.args)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     let .Some(args) = args_opt else {
         return "error: arguments are not valid JSON: invalid JSON"

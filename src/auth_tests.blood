@@ -403,7 +403,7 @@ test "Codex OAuth PKCE flow over localhost callback" {
             let u_opt: Option<std.url.Url> = try {
                 Option.Some(std.url.parse(auth_url)?)
             } catch {
-                _ => Option.None
+                std.Malformed { .. } => Option.None
             }
             let u = match u_opt {
                 .Some(v) => v,
@@ -417,7 +417,7 @@ test "Codex OAuth PKCE flow over localhost callback" {
             let sock_addr_opt: Option<std.sys.SocketAddr> = try {
                 Option.Some(std.sys.SocketAddr.parse(addr.clone())?)
             } catch {
-                _ => Option.None
+                std.Malformed { .. } => Option.None
             }
             let sock_addr = match sock_addr_opt {
                 .Some(v) => v,
@@ -426,7 +426,7 @@ test "Codex OAuth PKCE flow over localhost callback" {
             let fd_opt: Option<std.os.Fd> = try {
                 Option.Some(std.sys.Net.connect(sock_addr, Option.None)?)
             } catch {
-                _ => Option.None
+                std.sys.IoError { .. } => Option.None
             }
             let fd = match fd_opt {
                 .Some(v) => v,
@@ -727,7 +727,9 @@ test "CODEX_HOME override, missing key errors, can_refresh, and Cline refresh fa
             false
         } catch {
             MiniError.NoKey { .. } => true,
-            _ => false,
+            MiniError.Message { .. } => false,
+            MiniError.Cancelled => false,
+            MiniError.Exit { .. } => false,
         }
         assert missing_ok
 
@@ -753,7 +755,9 @@ test "CODEX_HOME override, missing key errors, can_refresh, and Cline refresh fa
             false
         } catch {
             MiniError.Message { msg } => msg == "ClinePass token refresh failed: bad refresh",
-            _ => false,
+            MiniError.NoKey { .. } => false,
+            MiniError.Cancelled => false,
+            MiniError.Exit { .. } => false,
         }
         assert failed_ok
     }

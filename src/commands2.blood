@@ -224,7 +224,8 @@ pub fn status_text(
     let parsed_lim: i64 = try {
         std.text.parse_i64(raw_lim)?
     } catch {
-        _ => 200000i64
+        std.Malformed { .. } => 200000i64,
+        std.Overflow { .. } => 200000i64,
     }
     let lim = if parsed_lim < 1 { 200000 } else { parsed_lim }
     let last = app.stats.last_input

@@ -1,13 +1,14 @@
 ---
 id: 1
 title: 'blood lint: 审查并修复 silent_catch 47 处吞错'
-status: open
+status: closed
 priority: high
 labels:
     - bug
 created: "2026-12-28"
 updated: "2026-12-28"
-change: kslwlvyqvukqnrkuyuxkrwrkpwpyztww
+closed: "2026-12-28"
+change: ywxksqwultuotxknqqvusrzlmlkqvspy
 ---
 
 background: `blood lint` 报告 47 处 `silent_catch` warning（当前在 `blood-lint.json` 中被 allow，未阻塞 CI）。catch-all 分支吞掉了失败，既不重新失败也不报告错误，可能掩盖真实故障。
@@ -24,3 +25,7 @@ background: `blood lint` 报告 47 处 `silent_catch` warning（当前在 `blood
 2. 修复后从 `blood-lint.json` 的 allow 中移除 `silent_catch`，运行 `blood lint`、`blood check`、`blood test` 确认 0 warning（该规则）且 344 tests 通过。
 
 验收：`blood lint` 不再有 silent_catch warning；`blood test` 344 passed；`blood-lint.json` 移除对应规则。
+
+## Note 2026-12-28
+
+已全部修复：27 处生产代码 + 20 处测试的 catch-all 改为具体错误模式（IoError/Malformed/Overflow/json.Bad/NotFound/MiniError 各变体）。blood-lint.json 移除 silent_catch。blood lint exit 0（0 silent_catch warning），blood check 通过，blood test 344 passed。

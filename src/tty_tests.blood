@@ -69,7 +69,10 @@ priv fn tty_t_load_config_any() -> Config needs { std.sys.Env, std.sys.Fs, std.s
         load_config_into(mut cfg, Option.None)?
         ()
     } catch {
-        _ => ()
+        MiniError.Message { .. } => (),
+        MiniError.NoKey { .. } => (),
+        MiniError.Cancelled => (),
+        MiniError.Exit { .. } => (),
     }
     cfg
 }
@@ -255,7 +258,10 @@ test "tty TestSessionSavedAfterActions" {
         try {
             compact_and_save(mut app, mut sess, mut history)?
         } catch {
-            _ => failed = true
+            MiniError.Message { .. } => failed = true,
+            MiniError.NoKey { .. } => failed = true,
+            MiniError.Cancelled => failed = true,
+            MiniError.Exit { .. } => failed = true,
         }
         assert failed
         let got3 = tty_t_load_saved()

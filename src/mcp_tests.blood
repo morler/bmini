@@ -144,50 +144,50 @@ test "mcp json-rpc response extraction filters ids and errors" {
 
 test "mcp content formatting handles blocks and errors" {
     let two = j_parse(r#"{"content":[{"type":"text","text":"hello"},{"type":"text","text":"world"}]}"#)?
-    let out_two = try { mcp_format_call_result(two)? } catch { _ => "FAIL" }
+    let out_two = try { mcp_format_call_result(two)? } catch { e => e.text() }
     assert out_two == "hello\nworld"
 
     let skipped = j_parse(r#"{"content":[{"type":"text","text":"a"},{"type":"text","text":""},{"type":"image","data":"xx"},{"type":"text","text":"b"}]}"#)?
-    let out_skip = try { mcp_format_call_result(skipped)? } catch { _ => "FAIL" }
+    let out_skip = try { mcp_format_call_result(skipped)? } catch { e => e.text() }
     assert out_skip == "a\nb"
 
     let empty = j_parse(r#"{"content":[]}"#)?
-    let out_empty = try { mcp_format_call_result(empty)? } catch { _ => "FAIL" }
+    let out_empty = try { mcp_format_call_result(empty)? } catch { e => e.text() }
     assert out_empty == ""
 
     let missing = j_parse(r#"{"other":1}"#)?
-    let out_missing = try { mcp_format_call_result(missing)? } catch { _ => "FAIL" }
+    let out_missing = try { mcp_format_call_result(missing)? } catch { e => e.text() }
     assert out_missing == ""
 
     let null_content = j_parse(r#"{"content":null}"#)?
-    let out_null = try { mcp_format_call_result(null_content)? } catch { _ => "FAIL" }
+    let out_null = try { mcp_format_call_result(null_content)? } catch { e => e.text() }
     assert out_null == ""
 
     let is_err = j_parse(r#"{"content":[{"type":"text","text":"boom"}],"isError":true}"#)?
     let err_msg = try {
         let _ = mcp_format_call_result(is_err)?
         "NO_ERROR"
-    } catch { MiniError.Message { msg } => msg, _ => "WRONG" }
+    } catch { MiniError.Message { msg } => msg, MiniError.NoKey { .. } => "WRONG", MiniError.Cancelled => "WRONG", MiniError.Exit { .. } => "WRONG" }
     assert err_msg == "boom"
 
     let err_empty = j_parse(r#"{"content":[],"isError":true}"#)?
     let err_empty_msg = try {
         let _ = mcp_format_call_result(err_empty)?
         "NO_ERROR"
-    } catch { MiniError.Message { msg } => msg, _ => "WRONG" }
+    } catch { MiniError.Message { msg } => msg, MiniError.NoKey { .. } => "WRONG", MiniError.Cancelled => "WRONG", MiniError.Exit { .. } => "WRONG" }
     assert err_empty_msg == "mcp tool error"
 
     // Non-object results are returned raw, like the Go json.Unmarshal fallback.
     let raw = j_parse(r#""hello""#)?
-    let out_raw = try { mcp_format_call_result(raw)? } catch { _ => "FAIL" }
+    let out_raw = try { mcp_format_call_result(raw)? } catch { e => e.text() }
     assert out_raw == j_encode(raw)
 
     let bad_content = j_parse(r#"{"content":"nope"}"#)?
-    let out_bad = try { mcp_format_call_result(bad_content)? } catch { _ => "FAIL" }
+    let out_bad = try { mcp_format_call_result(bad_content)? } catch { e => e.text() }
     assert out_bad == j_encode(bad_content)
 
     let bad_text = j_parse(r#"{"content":[{"type":"text","text":42}]}"#)?
-    let out_bad_text = try { mcp_format_call_result(bad_text)? } catch { _ => "FAIL" }
+    let out_bad_text = try { mcp_format_call_result(bad_text)? } catch { e => e.text() }
     assert out_bad_text == j_encode(bad_text)
 }
 

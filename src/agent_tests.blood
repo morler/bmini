@@ -634,7 +634,10 @@ test "TestCompactFailure" {
         try {
             compact(mut app, mut history)?
         } catch {
-            _ => failed = true
+            MiniError.Message { .. } => failed = true,
+            MiniError.NoKey { .. } => failed = true,
+            MiniError.Cancelled => failed = true,
+            MiniError.Exit { .. } => failed = true,
         }
         assert failed
         assert history.len() == 1u64 && j_get_str(history[0], "content") == "hi"
@@ -723,7 +726,10 @@ test "TestCompactEmptySummaryFails" {
         try {
             compact(mut app, mut history)?
         } catch {
-            _ => failed = true
+            MiniError.Message { .. } => failed = true,
+            MiniError.NoKey { .. } => failed = true,
+            MiniError.Cancelled => failed = true,
+            MiniError.Exit { .. } => failed = true,
         }
         assert failed
         assert history.len() == 1u64 && j_get_str(history[0], "content") == "hi"

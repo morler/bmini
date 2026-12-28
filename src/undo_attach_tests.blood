@@ -10,7 +10,9 @@ priv fn pop_nothing_fails(mut st: UndoState) -> bool needs { std.sys.Fs } {
         false
     } catch {
         MiniError.Message { msg } => msg == "nothing to undo",
-        _ => false,
+        MiniError.NoKey { .. } => false,
+        MiniError.Cancelled => false,
+        MiniError.Exit { .. } => false,
     }
 }
 

@@ -73,7 +73,7 @@ priv fn update_owned_slice(s: str, a: u64, b: u64) -> str {
 }
 
 priv fn update_parse_i64_opt(s: str) -> Option<i64> {
-    try { .Some(std.text.parse_i64(s)?) } catch { _ => .None }
+    try { .Some(std.text.parse_i64(s)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
 }
 
 priv fn find_idx_or(s: str, needle: str, def: u64) -> u64 {

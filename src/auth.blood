@@ -109,7 +109,7 @@ pub fn oauth_read_all() -> Map<str, OAuthToken> needs { std.sys.Env, std.sys.Fs 
     let parsed: Option<Map<str, OAuthToken>> = try {
         Option.Some(std.json.decode_bytes<Map<str, OAuthToken>>(b)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     match parsed {
         .Some(m) => m,
@@ -183,7 +183,7 @@ priv fn parse_json_bytes_opt(b: [u8]) -> Option<std.json.Value> {
     let got: Option<std.json.Value> = try {
         Option.Some(std.json.Value.parse_bytes(b)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     got
 }
@@ -192,7 +192,7 @@ priv fn parse_json_str_opt(s: str) -> Option<std.json.Value> {
     let got: Option<std.json.Value> = try {
         Option.Some(std.json.Value.parse(s)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     got
 }
@@ -241,7 +241,7 @@ pub fn parse_unix_expiry(v: std.json.Value) -> i64 {
             let parsed: Option<std.time.Timestamp> = try {
                 Option.Some(std.time.parse_rfc3339(s)?)
             } catch {
-                _ => Option.None
+                std.Malformed { .. } => Option.None
             }
             if parsed is .Some(ts) {
                 return ts.ns / 1_000_000_000i64
@@ -478,7 +478,7 @@ pub fn jwt_claims(token: str) -> Option<std.json.Value> {
     let decoded: Option<Vec<u8>> = try {
         Option.Some(std.enc.base64_decode_vec_with(parts[1], std.enc.Base64.UrlNoPad, std.enc.Base64Mode.Strict)?)
     } catch {
-        _ => Option.None
+        std.Malformed { .. } => Option.None
     }
     let .Some(raw) = decoded else {
         return Option.None
@@ -604,7 +604,7 @@ pub fn oauth_post_token(endpoint: str, form: str) -> (OAuthTokenResp, u16) needs
     let decoded: Option<OAuthTokenResp> = try {
         Option.Some(std.json.decode<OAuthTokenResp>(body)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     let tr = match decoded {
         .Some(v) => v,
@@ -777,10 +777,12 @@ pub fn oauth_ensure_token_with(p: Provider, cfg: Config, force_refresh: bool, ep
         match refreshed_res {
             .Ok(refreshed) => {
                 let save_res: Result<(), MiniError> = try {
-                    oauth_save_token(p.name, refreshed.clone())?
-                    Result.Ok(())
+                    Result.Ok(oauth_save_token(p.name, refreshed.clone())?)
                 } catch {
-                    _ => Result.Ok(())
+                    MiniError.Message { .. } => Result.Ok(()),
+                    MiniError.NoKey { .. } => Result.Ok(()),
+                    MiniError.Cancelled => Result.Ok(()),
+                    MiniError.Exit { .. } => Result.Ok(()),
                 }
                 let _ = save_res
                 tok = refreshed
@@ -829,10 +831,12 @@ pub fn oauth_ensure_fresh_with(provider_name: str, eps: OAuthEndpoints) -> Optio
         match refreshed_res {
             .Ok(refreshed) => {
                 let save_res: Result<(), MiniError> = try {
-                    oauth_save_token(provider_name, refreshed.clone())?
-                    Result.Ok(())
+                    Result.Ok(oauth_save_token(provider_name, refreshed.clone())?)
                 } catch {
-                    _ => Result.Ok(())
+                    MiniError.Message { .. } => Result.Ok(()),
+                    MiniError.NoKey { .. } => Result.Ok(()),
+                    MiniError.Cancelled => Result.Ok(()),
+                    MiniError.Exit { .. } => Result.Ok(()),
                 }
                 let _ = save_res
                 tok = refreshed
@@ -897,7 +901,8 @@ priv fn query_str(q: str, key: str) -> str {
     let got: Option<str> = try {
         Option.Some(std.url.query_param(q, key)?)
     } catch {
-        _ => Option.None
+        std.NotFound { .. } => Option.None,
+        std.Malformed { .. } => Option.None,
     }
     match got {
         .Some(v) => v,
@@ -915,7 +920,7 @@ pub fn parse_auth_callback(raw: str, want_state: str) -> str fails { MiniError }
         let parsed: Option<std.url.Url> = try {
             Option.Some(std.url.parse(s)?)
         } catch {
-            _ => Option.None
+            std.Malformed { .. } => Option.None
         }
         if parsed is .Some(u) {
             let q: str = match u.query {
@@ -1001,7 +1006,7 @@ priv fn read_http_request(peer: std.os.Fd) -> str needs { std.sys.Net } fails { 
         let n: u64 = try {
             std.sys.Net.recv(peer, mut buf)?
         } catch {
-            _ => break
+            std.sys.IoError { .. } => break
         }
         if n == 0u64 {
             break
@@ -1040,7 +1045,7 @@ priv fn target_path_query(target: str) -> (str, str) {
     let parsed: Option<std.url.Url> = try {
         Option.Some(std.url.parse(abs)?)
     } catch {
-        _ => Option.None
+        std.Malformed { .. } => Option.None
     }
     if parsed is .Some(u) {
         let q: str = match u.query {
@@ -1140,7 +1145,7 @@ pub fn codex_oauth_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: 
     let ln_opt: Option<std.os.Fd> = try {
         Option.Some(std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 16 })?)
     } catch {
-        _ => Option.None
+        std.sys.IoError { .. } => Option.None
     }
     let .Some(ln) = ln_opt else {
         fail err_msg("listen ${eps.codex_redirect_addr} failed")
@@ -1169,7 +1174,7 @@ pub fn codex_oauth_login_with_fallback(mut out: str, eps: OAuthEndpoints, opener
         .Ok(addr) => try {
             Option.Some(std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 16 })?)
         } catch {
-            _ => Option.None
+            std.sys.IoError { .. } => Option.None
         },
         .Err(_) => Option.None,
     }
@@ -1224,7 +1229,7 @@ pub fn grok_device_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: 
     let dc_opt: Option<GrokDeviceCodeResp> = try {
         Option.Some(std.json.decode<GrokDeviceCodeResp>(body_str)?)
     } catch {
-        _ => Option.None
+        std.json.Bad { .. } => Option.None
     }
     let .Some(dc) = dc_opt else {
         fail err_msg("SuperGrok device auth response was invalid JSON")

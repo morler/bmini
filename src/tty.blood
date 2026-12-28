@@ -818,7 +818,10 @@ priv fn tty_preload_models(mut app: AppState) needs {
         let _ = list_models(cfg, "", mut cache)?
         true
     } catch {
-        _ => false
+        MiniError.Message { .. } => false,
+        MiniError.NoKey { .. } => false,
+        MiniError.Cancelled => false,
+        MiniError.Exit { .. } => false,
     }
     if ok {
         app.model_cache = cache

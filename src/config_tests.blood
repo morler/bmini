@@ -301,7 +301,10 @@ test "save provider creates and updates sections" {
             save_provider(Provider { name: "small" })?
             false
         } catch {
-            _ => true
+            MiniError.Message { .. } => true,
+            MiniError.NoKey { .. } => true,
+            MiniError.Cancelled => true,
+            MiniError.Exit { .. } => true,
         }
         assert err
     }

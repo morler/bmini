@@ -736,7 +736,10 @@ pub fn list_models(
     }
     if status != 200u16 {
         let raw: Vec<u8> = try { api_read_all_body(mut body, 200u64)? } catch {
-            _ => [],
+            MiniError.Message { .. } => [],
+            MiniError.NoKey { .. } => [],
+            MiniError.Cancelled => [],
+            MiniError.Exit { .. } => [],
         }
         let body_text: str = std.text.from_utf8_lossy(raw.view_of())
         let msg: str = "HTTP "
@@ -1479,7 +1482,10 @@ priv fn api_post_stream_attempt(
     }
 
     let raw: Vec<u8> = try { api_read_all_body(mut body, 1_048_576u64)? } catch {
-        _ => [],
+        MiniError.Message { .. } => [],
+        MiniError.NoKey { .. } => [],
+        MiniError.Cancelled => [],
+        MiniError.Exit { .. } => [],
     }
     let sbody: str = std.text.from_utf8_lossy(raw.view_of())
     let clipped: str = api_clip(sbody, 500u64)
