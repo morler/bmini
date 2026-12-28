@@ -339,7 +339,7 @@ test "tty TestInteractiveFirstRun" {
         let sess = SessionState {}
         let history: Vec<std.json.Value> = []
         std.sys.Stdio.Capture.feed_text("\rtest-key\r")
-        let input = TtyInput.from_text("hello\r\x04")
+        let input = TtyInput { buf: std.bytes.of_str("hello\r\x04"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("no API key is set for opencode")
@@ -388,7 +388,7 @@ test "tty TestInteractiveBlockedModelCall" {
         let sess = SessionState {}
         let history: Vec<std.json.Value> = []
         std.sys.Stdio.Capture.feed_text("\x1b")
-        let input = TtyInput.from_text("blocked message\r\x15\x04")
+        let input = TtyInput { buf: std.bytes.of_str("blocked message\r\x15\x04"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("no API key is set for opencode")
@@ -424,7 +424,7 @@ test "tty TestInteractiveNoKeyDoesNotPreload" {
         let sess = SessionState {}
         let history: Vec<std.json.Value> = []
         std.sys.Stdio.Capture.feed_text("\x1b")
-        let input = TtyInput.from_text("\x04")
+        let input = TtyInput { buf: std.bytes.of_str("\x04"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("no API key is set for opencode")
@@ -452,7 +452,7 @@ test "tty TestInteractivePreloadModels" {
         let app = AppState { cfg }
         let sess = SessionState {}
         let history: Vec<std.json.Value> = []
-        let input = TtyInput.from_text("\x04")
+        let input = TtyInput { buf: std.bytes.of_str("\x04"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("opencode/m1 · thinking high · / for commands")
@@ -518,7 +518,7 @@ test "tty interactive loop handles compact and quit" {
         let app = AppState { cfg }
         let sess = SessionState {}
         let history: Vec<std.json.Value> = [tty_t_user("first"), tty_t_assistant("second")]
-        let input = TtyInput.from_text("/compact keep notes\r/quit\r")
+        let input = TtyInput { buf: std.bytes.of_str("/compact keep notes\r/quit\r"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
         assert history.len() == 1u64
         assert j_get_str(history[0], "content").starts_with("Summary of the conversation so far:\nshort summary")

@@ -225,7 +225,7 @@ pub fn j_u64(n: u64) -> std.json.Value {
     std.json.Value.from_u64(n)
 }
 
-pub fn j_f64(n: f64) -> std.json.Value {
+priv fn j_f64(n: f64) -> std.json.Value {
     std.json.Value.from_f64(n)
 }
 
@@ -378,7 +378,7 @@ pub fn ascii_lower(s: str) -> str {
     out.to_str() ?? s.clone()
 }
 
-pub fn ascii_upper(s: str) -> str {
+priv fn ascii_upper(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len())
     for i in 0..s.len() {
         let b = s.byte(i)

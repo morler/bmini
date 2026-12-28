@@ -235,7 +235,7 @@ pub fn prov_builtins() -> Vec<Provider> {
 }
 
 // prov_wire returns the wire protocol of prov_name: "responses" for Codex, else "chat".
-pub fn prov_wire(prov_name: str) -> str {
+priv fn prov_wire(prov_name: str) -> str {
     if prov_builtin(prov_name) is .Some(p) {
         if p.wire != "" {
             return p.wire
@@ -394,7 +394,7 @@ pub fn provider_key_with(p: Provider, oauth_token: Option<AuthToken>) -> str nee
 }
 
 // provider_key resolves a provider key with no OAuth token provided (Wave 1 wrapper).
-pub fn provider_key(p: Provider) -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn provider_key(p: Provider) -> str needs { std.sys.Env, std.sys.Fs } {
     provider_key_with(p, .None)
 }
 
@@ -404,7 +404,7 @@ pub fn provider_has_saved_auth_with(p: Provider, oauth_has_saved: bool) -> bool 
 }
 
 // provider_has_saved_auth reports whether p has credentials stored by bmini (Wave 1 wrapper).
-pub fn provider_has_saved_auth(p: Provider) -> bool {
+priv fn provider_has_saved_auth(p: Provider) -> bool {
     provider_has_saved_auth_with(p, false)
 }
 
@@ -707,14 +707,14 @@ pub fn load_config_into(mut cfg: Config, oauth_token: Option<AuthToken>) -> () n
 }
 
 // load_config_with reads env/config, using an optional OAuth token for provider keys.
-pub fn load_config_with(oauth_token: Option<AuthToken>) -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
+priv fn load_config_with(oauth_token: Option<AuthToken>) -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     let cfg = Config {}
     load_config_into(mut cfg, oauth_token)?
     cfg
 }
 
 // load_config reads env/config with no OAuth token provided (Wave 1 wrapper).
-pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
+priv fn load_config() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     load_config_with(.None)?
 }
 
@@ -726,7 +726,7 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random }
 pub const THINK_LEVELS: [str; 9] = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
 
 // think_levels_vec returns a fresh owned list of thinking levels.
-pub fn think_levels_vec() -> Vec<str> {
+priv fn think_levels_vec() -> Vec<str> {
     let out: Vec<str> = Vec.with_capacity(THINK_LEVELS.len())
     for i in 0..THINK_LEVELS.len() {
         out.push(THINK_LEVELS[i].clone())
@@ -771,7 +771,7 @@ pub fn model_default(prov_name: str) -> str {
 }
 
 // model_levels_with returns off then cached levels, else think levels.
-pub fn model_levels_with(cached_levels: Option<Vec<str>>) -> Vec<str> {
+priv fn model_levels_with(cached_levels: Option<Vec<str>>) -> Vec<str> {
     let cache = cached_levels.clone()
     if cache is .Some(levels) {
         if levels.len() > 0 {
@@ -947,7 +947,7 @@ pub fn select_model_with(mut cfg: Config, ref: str, save: bool, oauth_token: Opt
 }
 
 // select_model applies a model reference with no OAuth token or cached levels (Wave 1 wrapper).
-pub fn select_model(mut cfg: Config, ref: str, save: bool) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
+priv fn select_model(mut cfg: Config, ref: str, save: bool) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     select_model_with(mut cfg, ref, save, .None, .None, think_levels_vec())?
 }
 

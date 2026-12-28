@@ -301,7 +301,7 @@ priv fn bang_command_impl(
 }
 
 /// Compacts the history without extra instructions and saves the session.
-pub fn compact_and_save(
+priv fn compact_and_save(
     mut app: AppState,
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,
@@ -341,16 +341,12 @@ pub fn compact_and_save_with(
 // Interactive input source and setup
 // ============================================================================
 
-/// Scripted or live byte source for read_line. from_text is used by tests.
+/// Scripted or live byte source for read_line.
 pub struct TtyInput {
     pub buf: Vec<u8> = [],
     pub pos: u64 = 0,
     pub eof: bool = true,
     pub live: bool = false,
-}
-
-pub fn TtyInput.from_text(s: str) -> TtyInput {
-    TtyInput { buf: std.bytes.of_str(s), pos: 0, eof: true, live: false }
 }
 
 pub fn TtyInput.live() -> TtyInput {
@@ -705,7 +701,7 @@ priv fn tty_step_impl(
 }
 
 /// Handles one submitted interactive line. Useful for deterministic tests.
-pub fn interactive_step(
+priv fn interactive_step(
     mut app: AppState,
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,

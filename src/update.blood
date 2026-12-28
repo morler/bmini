@@ -218,7 +218,7 @@ pub fn parse_checksum(data: str, asset: str) -> str fails { MiniError } {
 }
 
 /// Returns the latest release tag from GitHub (API with redirect fallback).
-pub fn fetch_latest_version(cfg: UpdateConfig) -> str needs { http.Client, std.sys.Env } fails { MiniError } {
+priv fn fetch_latest_version(cfg: UpdateConfig) -> str needs { http.Client, std.sys.Env } fails { MiniError } {
     fetch_latest_version_with_timeout(cfg, cfg.fetch_timeout_ms)?
 }
 

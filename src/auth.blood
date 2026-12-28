@@ -81,7 +81,7 @@ pub fn cline_oauth_key(key: str) -> bool {
     key.starts_with(CLINE_WORKOS_PREFIX)
 }
 
-pub fn provider_uses_oauth_key(p: Provider, cfg: Config) -> bool {
+priv fn provider_uses_oauth_key(p: Provider, cfg: Config) -> bool {
     if p.oauth {
         return true
     }
@@ -809,7 +809,7 @@ pub fn oauth_ensure_token(p: Provider, cfg: Config, force_refresh: bool) -> Resu
     oauth_ensure_token_with(p, cfg, force_refresh, OAuthEndpoints.default())
 }
 
-pub fn oauth_ensure_fresh_with(provider_name: str, eps: OAuthEndpoints) -> Option<OAuthToken> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn oauth_ensure_fresh_with(provider_name: str, eps: OAuthEndpoints) -> Option<OAuthToken> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let tok_opt = oauth_get_token(provider_name)
     let .Some(tok0) = tok_opt else {
         return Option.None
@@ -1130,7 +1130,7 @@ priv fn open_browser_quiet(raw_url: str) needs { std.sys.Process } {
 }
 
 /// Full browser login with an injected browser opener (used by tests).
-pub fn codex_oauth_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: |str| -> ()) -> OAuthToken needs { std.sys.Net, http.Client, std.sys.Clock, std.sys.Random } fails { MiniError } {
+priv fn codex_oauth_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: |str| -> ()) -> OAuthToken needs { std.sys.Net, http.Client, std.sys.Clock, std.sys.Random } fails { MiniError } {
     let (verifier, challenge, state) = pkce_pair()?
     let auth_url = codex_build_auth_url_with(challenge, state.clone(), eps.clone())
     let addr_res: Result<std.sys.SocketAddr, std.Malformed> = try {

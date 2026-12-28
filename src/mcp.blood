@@ -790,7 +790,7 @@ pub fn mcp_find_tool(mgr: McpManager, full_name: str) -> Option<McpToolMeta> {
 }
 
 /// Returns the raw JSON input schema for an MCP tool.
-pub fn mcp_tool_schema(mgr: McpManager, full_name: str) -> Option<std.json.Value> {
+priv fn mcp_tool_schema(mgr: McpManager, full_name: str) -> Option<std.json.Value> {
     if mcp_find_tool(mgr, full_name) is .Some(t) {
         .Some(t.input_schema)
     } else {

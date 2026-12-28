@@ -65,7 +65,7 @@ pub fn clip(s: str, max: i64) -> str {
 }
 
 // short returns the first n runes of s followed by "…" when s has more.
-pub fn short(s: str, n: i64) -> str {
+priv fn short(s: str, n: i64) -> str {
     let limit = if n < 0i64 { 0u64 } else { n.to_u64() }
     let count = std.text.char_count(s)
     if count <= limit {
@@ -520,7 +520,7 @@ priv fn replace_first(s: str, old_text: str, new_text: str) -> str {
     "${left}${new_text}${right}"
 }
 
-pub fn edit_replace_content(
+priv fn edit_replace_content(
     content: str,
     old_text: str,
     new_text: str,

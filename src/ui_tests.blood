@@ -230,10 +230,19 @@ test "check result_preview" {
     assert fetch == "\x1b[2mexample text (18 chars)\x1b[0m"
 }
 
+fn diff_kind_symbol(k: DiffKind) -> str {
+    match k {
+        .Same => " "
+        .Removed => "-"
+        .Added => "+"
+        .Ellipsis => "…"
+    }
+}
+
 fn test_line_symbols(old: str, new: str) -> Vec<str> {
     let got: Vec<str> = []
     for l in line_diff(old, new) {
-        got.push("${l.kind.symbol()}${l.text}")
+        got.push("${diff_kind_symbol(l.kind)}${l.text}")
     }
     got
 }

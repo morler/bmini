@@ -578,11 +578,11 @@ priv fn ed_clone_runes(buf: [u32]) -> Vec<u32> {
     out
 }
 
-pub fn ed_complete(buf: [u32], pos: u64, command_names: [str], arg_specs: [EditorArgSpec]) -> EditorCompleteResult needs { std.sys.Fs } {
+priv fn ed_complete(buf: [u32], pos: u64, command_names: [str], arg_specs: [EditorArgSpec]) -> EditorCompleteResult needs { std.sys.Fs } {
     ed_complete_with(buf, pos, command_names, arg_specs, { d => ed_list_dir(d) })
 }
 
-pub fn ed_default_command_names() -> Vec<str> {
+priv fn ed_default_command_names() -> Vec<str> {
     [
         "/model",
         "/thinking",
@@ -801,20 +801,12 @@ pub fn ed_menu_clear(mut sink: EditorSink, rows: u64, cur_row: u64, cur_col: u64
 // Sink
 // ============================================================================
 
-pub fn EditorSink.buffer() -> EditorSink {
-    EditorSink { kind: .Buffer, buf: std.bytes.Bytes.new() }
-}
-
 pub fn EditorSink.stdio() -> EditorSink {
     EditorSink { kind: .Stdio, buf: std.bytes.Bytes.new() }
 }
 
 pub fn EditorSink.null() -> EditorSink {
     EditorSink { kind: .Null, buf: std.bytes.Bytes.new() }
-}
-
-pub fn EditorSink.text(s: EditorSink) -> str {
-    s.buf.to_str() ?? ""
 }
 
 pub fn EditorSink.clear(mut s: EditorSink) {
@@ -1310,7 +1302,7 @@ pub fn read_line(
     }
 }
 
-pub fn read_line_from_bytes(
+priv fn read_line_from_bytes(
     input: [u8],
     prompt: str,
     initial: str,
@@ -1320,7 +1312,7 @@ pub fn read_line_from_bytes(
     command_names: [str],
     arg_specs: [EditorArgSpec],
 ) -> (EditorResult, str) needs { std.sys.Stdio, std.sys.Fs } {
-    let sink = EditorSink.buffer()
+    let sink = EditorSink {}
     let at: u64 = 0
     let res = read_line(
         { =>
@@ -1341,5 +1333,5 @@ pub fn read_line_from_bytes(
         command_names,
         arg_specs,
     )
-    (res, sink.text())
+    (res, sink.buf.to_str() ?? "")
 }

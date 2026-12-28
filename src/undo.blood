@@ -17,7 +17,7 @@ pub fn undo_begin_turn(mut st: UndoState) {
 }
 
 // Snapshots path before it is modified, if a turn is active and path was not yet recorded.
-pub fn undo_record(mut st: UndoState, path: str) needs { std.sys.Fs } {
+priv fn undo_record(mut st: UndoState, path: str) needs { std.sys.Fs } {
     if !st.active {
         return
     }

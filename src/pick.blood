@@ -322,7 +322,7 @@ pub fn pick_filter(items: Vec<PickItem>, filter: str) -> Vec<u64> {
 }
 
 /// Go name for `pick_filter`.
-pub fn pick_match(items: Vec<PickItem>, filter: str) -> Vec<u64> {
+priv fn pick_match(items: Vec<PickItem>, filter: str) -> Vec<u64> {
     pick_filter(items, filter)
 }
 
@@ -415,7 +415,7 @@ pub fn pick_frame_rows(
 }
 
 /// Pure frame body: frame lines joined with CRLF.
-pub fn pick_render(title: str, items: Vec<PickItem>, st: PickerState, width: i64) -> str {
+priv fn pick_render(title: str, items: Vec<PickItem>, st: PickerState, width: i64) -> str {
     std.text.join(pick_frame(title, items, st, width), "\r\n")
 }
 
@@ -812,7 +812,7 @@ pub fn pick_decode_all(input: str) -> Vec<PickKey> {
 
 /// Runs the picker over an in-memory byte stream and returns its outcome plus
 /// exactly the bytes that would have been written to the terminal.
-pub fn pick_one_bytes(input: str, items: Vec<PickItem>, opts: PickOpts) -> PickSim {
+priv fn pick_one_bytes(input: str, items: Vec<PickItem>, opts: PickOpts) -> PickSim {
     let bytes: Vec<u8> = std.bytes.of_str(input)
     let title = opts.title.clone()
     let width = opts.width
@@ -860,7 +860,7 @@ pub fn pick_one_bytes(input: str, items: Vec<PickItem>, opts: PickOpts) -> PickS
 
 /// Go pickOne-equivalent pure driver: returns (index, ok, output) through
 /// PickSim (index is -1 on cancel).
-pub fn pick_one_string(
+priv fn pick_one_string(
     input: str,
     title: str,
     items: Vec<PickItem>,
@@ -890,7 +890,7 @@ pub fn pick_one_opts(input: str, items: Vec<PickItem>, opts: PickOpts) -> PickSi
 
 /// Interactive picker reading keys from std.sys.Stdio and painting/erasing the
 /// inline frame through std.sys.Stdio. Returns the selected item outcome.
-pub fn pick_run(items: Vec<PickItem>, opts: PickOpts) -> PickOutcome needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn pick_run(items: Vec<PickItem>, opts: PickOpts) -> PickOutcome needs { std.sys.Stdio } fails { std.sys.IoError } {
     let title = opts.title.clone()
     let width = opts.width
     let st = pick_initial(items, opts)
@@ -1093,7 +1093,7 @@ pub fn read_secret_step(mut st: SecretState, key: PickKey) -> (SecretAction, str
 }
 
 /// Runs readSecret over an in-memory byte stream and captures its output.
-pub fn read_secret_bytes(input: str, prompt: str) -> SecretSim {
+priv fn read_secret_bytes(input: str, prompt: str) -> SecretSim {
     let bytes: Vec<u8> = std.bytes.of_str(input)
     let st = read_secret_initial(prompt)
     let out = std.text.Builder.new()
@@ -1120,7 +1120,7 @@ pub fn read_secret_bytes(input: str, prompt: str) -> SecretSim {
 
 /// Interactive readSecret reading keys and writing its prompt/bullets through
 /// std.sys.Stdio. Returns whether input was confirmed.
-pub fn read_secret(prompt: str) -> SecretResult needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn read_secret(prompt: str) -> SecretResult needs { std.sys.Stdio } fails { std.sys.IoError } {
     let st = read_secret_initial(prompt)
     let pending = std.bytes.Bytes.with_capacity(256)
     std.sys.Stdio.write_out(prompt)?
@@ -1168,7 +1168,7 @@ pub fn read_secret(prompt: str) -> SecretResult needs { std.sys.Stdio } fails { 
 // ============================================================================
 
 /// Whether `buf` is a single word that starts with `/`.
-pub fn pick_ed_slash_word(buf: Vec<u32>) -> bool {
+priv fn pick_ed_slash_word(buf: Vec<u32>) -> bool {
     if buf.is_empty() || buf[0] != '/' {
         return false
     }
@@ -1181,7 +1181,7 @@ pub fn pick_ed_slash_word(buf: Vec<u32>) -> bool {
 }
 
 /// Returns the commands whose label starts with `text`.
-pub fn pick_ed_menu_filter(menu: Vec<PickItem>, text: str) -> Vec<PickItem> {
+priv fn pick_ed_menu_filter(menu: Vec<PickItem>, text: str) -> Vec<PickItem> {
     let out: Vec<PickItem> = []
     for it in menu {
         if it.label.starts_with(text) {
@@ -1192,7 +1192,7 @@ pub fn pick_ed_menu_filter(menu: Vec<PickItem>, text: str) -> Vec<PickItem> {
 }
 
 /// Whether `label` is one of the menu's command names.
-pub fn pick_ed_has_command(menu: Vec<PickItem>, label: str) -> bool {
+priv fn pick_ed_has_command(menu: Vec<PickItem>, label: str) -> bool {
     for it in menu {
         if it.label == label {
             return true
@@ -1314,7 +1314,7 @@ priv fn pick_trim_right_spaces(s: str) -> str {
 
 /// Finds a slash command at the start of the cursor's line followed by a
 /// space and a partial argument word around `pos`.
-pub fn pick_ed_slash_arg(buf: Vec<u32>, pos: u64) -> Option<SlashArg> {
+priv fn pick_ed_slash_arg(buf: Vec<u32>, pos: u64) -> Option<SlashArg> {
     let line = pick_line_start(buf, pos)
     let bounds = pick_word_bounds(buf, pos)
     let start = bounds.0
@@ -1335,7 +1335,7 @@ pub fn pick_ed_slash_arg(buf: Vec<u32>, pos: u64) -> Option<SlashArg> {
 
 /// Argument candidates matching `prefix`: case-insensitive prefix matches
 /// first, else items containing it.
-pub fn pick_ed_arg_cands(args: Vec<str>, prefix: str) -> Vec<str> {
+priv fn pick_ed_arg_cands(args: Vec<str>, prefix: str) -> Vec<str> {
     let needle = std.text.lower(prefix)
     let pref: Vec<str> = []
     let sub: Vec<str> = []
@@ -1355,7 +1355,7 @@ pub fn pick_ed_arg_cands(args: Vec<str>, prefix: str) -> Vec<str> {
 
 /// Longest common prefix of `cands`, ignoring case, in the casing of the
 /// first candidate.
-pub fn pick_ed_arg_lcp(cands: Vec<str>) -> str {
+priv fn pick_ed_arg_lcp(cands: Vec<str>) -> str {
     if cands.is_empty() {
         return ""
     }

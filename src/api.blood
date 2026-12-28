@@ -268,7 +268,7 @@ pub fn chat_sse_finish(move st: ChatSseState) -> StreamResult {
     result
 }
 
-pub fn parse_stream_sse(
+priv fn parse_stream_sse(
     data: str,
     on_text: str -> (),
     on_reason: str -> (),
@@ -522,7 +522,7 @@ pub fn responses_sse_finish(move st: ResponsesSseState) -> StreamResult {
     result
 }
 
-pub fn parse_responses_stream_sse(
+priv fn parse_responses_stream_sse(
     data: str,
     on_text: str -> (),
     on_reason: str -> (),
@@ -1594,7 +1594,7 @@ pub fn complete_chat_with_tools(
     (result.text, result.usage)
 }
 
-pub fn complete_chat(
+priv fn complete_chat(
     cfg: Config,
     account_id: str,
     msgs: Vec<std.json.Value>,

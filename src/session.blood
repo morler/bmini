@@ -293,7 +293,7 @@ pub fn session_start(mut st: SessionState, dir: str, name: str) needs { std.sys.
     session_start_at(mut st, dir, cwd, name)
 }
 
-pub fn session_current_id_in(mut st: SessionState, home: str, cwd: str) -> str needs { std.sys.Fs } {
+priv fn session_current_id_in(mut st: SessionState, home: str, cwd: str) -> str needs { std.sys.Fs } {
     let dir = session_dir_for(home, cwd)
     session_check_dir(mut st, dir)
     st.id.clone()
@@ -1081,7 +1081,7 @@ pub fn session_last_answer(history: Vec<std.json.Value>) -> str {
 }
 
 // Clipboard programs to try, in order, for a GOOS.
-pub fn session_clip_commands(goos: str) -> Vec<Vec<str>> {
+priv fn session_clip_commands(goos: str) -> Vec<Vec<str>> {
     let out: Vec<Vec<str>> = Vec.new()
     if goos == "darwin" {
         out.push(["pbcopy"])
@@ -1096,7 +1096,7 @@ pub fn session_clip_commands(goos: str) -> Vec<Vec<str>> {
 }
 
 // Encode text as UTF-16 little endian with a byte order mark.
-pub fn session_utf16_le(text: str) -> Vec<u8> {
+priv fn session_utf16_le(text: str) -> Vec<u8> {
     let out: Vec<u8> = Vec.new()
     out.push(0xFF)
     out.push(0xFE)

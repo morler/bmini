@@ -548,7 +548,7 @@ pub fn compact_with(
 }
 
 // compact replaces the history with a summary of it; on failure it is unchanged.
-pub fn compact(mut app: AppState, mut history: Vec<std.json.Value>) -> () needs {
+priv fn compact(mut app: AppState, mut history: Vec<std.json.Value>) -> () needs {
     http.Client,
     std.sys.Env,
     std.sys.Fs,

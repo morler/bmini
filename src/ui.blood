@@ -16,7 +16,7 @@ pub fn ansi_green(s: str) -> str {
     "\x1b[32m${s}\x1b[0m"
 }
 
-pub fn ansi_bold(s: str) -> str {
+priv fn ansi_bold(s: str) -> str {
     "\x1b[1m${s}\x1b[0m"
 }
 
@@ -24,7 +24,7 @@ pub fn ansi_cyan(s: str) -> str {
     "\x1b[36m${s}\x1b[0m"
 }
 
-pub fn ansi_yellow(s: str) -> str {
+priv fn ansi_yellow(s: str) -> str {
     "\x1b[33m${s}\x1b[0m"
 }
 
@@ -35,7 +35,7 @@ pub fn ansi_yellow(s: str) -> str {
 // Note: ed_width(r: u32) -> u64 is defined in src/editor.blood.
 
 /// Cut s to at most n display columns, including the ellipsis.
-pub fn cut_cols(s: str, n: u64) -> str {
+priv fn cut_cols(s: str, n: u64) -> str {
     if n == 0 {
         return ""
     }
@@ -324,15 +324,6 @@ pub enum DiffKind {
     Ellipsis
 }
 
-pub fn DiffKind.symbol(k: DiffKind) -> str {
-    match k {
-        .Same => " "
-        .Removed => "-"
-        .Added => "+"
-        .Ellipsis => "…"
-    }
-}
-
 @derive(Eq)
 pub struct DiffLine {
     pub kind: DiffKind
@@ -569,7 +560,7 @@ pub const SPINNER_FRAMES: [str; 10] = [
 
 /// One whole status line: spinner frame, label, elapsed time, and the text
 /// typed for the next prompt, cut to width display columns.
-pub fn status_line_text(frame: str, label: str, elapsed_ms: u64, note: str, width: u64) -> str {
+priv fn status_line_text(frame: str, label: str, elapsed_ms: u64, note: str, width: u64) -> str {
     let secs = std.text.fmt_f64_fixed(elapsed_ms.to_f64() / 1000.0, 1)
     let s = "${frame} ${label} ${secs}s"
     if !note.is_empty() {
@@ -626,7 +617,7 @@ pub struct UiStatus {
 }
 
 /// Start, update, or stop the status line when label is "", like uiWait.
-pub fn ui_wait(mut status: UiStatus, label: str, now_ms: u64, width: u64, tty: bool) {
+priv fn ui_wait(mut status: UiStatus, label: str, now_ms: u64, width: u64, tty: bool) {
     if !tty {
         return
     }
@@ -649,12 +640,12 @@ pub fn ui_wait(mut status: UiStatus, label: str, now_ms: u64, width: u64, tty: b
 }
 
 /// Store the text typed for the next prompt.
-pub fn ui_note(mut status: UiStatus, text: str) {
+priv fn ui_note(mut status: UiStatus, text: str) {
     status.note = text.clone()
 }
 
 /// Draw one status line frame and advance the spinner.
-pub fn status_draw(mut status: UiStatus, now_ms: u64) -> Option<str> {
+priv fn status_draw(mut status: UiStatus, now_ms: u64) -> Option<str> {
     if !status.active {
         return .None
     }
@@ -713,7 +704,7 @@ fn need_nl_locked(mut ui: UiState) needs { std.sys.Stdio } {
 }
 
 /// Print a chunk of answer text raw on stdout; stops reasoning styling.
-pub fn ui_text_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
+priv fn ui_text_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
     if ui.reasoning {
         write_err_text("\x1b[0m")
         ui.reasoning = false
@@ -731,7 +722,7 @@ pub fn ui_text_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
 }
 
 /// Print a chunk of reasoning raw, dim, on stderr, unless reasoning is hidden.
-pub fn ui_reason_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
+priv fn ui_reason_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
     if !ui.show_reasoning {
         return
     }
@@ -747,7 +738,7 @@ pub fn ui_reason_raw(mut ui: UiState, s: str) needs { std.sys.Stdio } {
 }
 
 /// End one streamed model response; final means it had no tool calls.
-pub fn ui_step_end(mut ui: UiState, final: bool) needs { std.sys.Stdio } {
+priv fn ui_step_end(mut ui: UiState, final: bool) needs { std.sys.Stdio } {
     if ui.reasoning {
         write_err_text("\x1b[0m")
         ui.reasoning = false

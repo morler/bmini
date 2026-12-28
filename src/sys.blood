@@ -5,7 +5,7 @@ namespace mini
 // ============================================================================
 
 // sys_pick_shell chooses the first Git Bash candidate, then PowerShell.
-pub fn sys_pick_shell(bash: Vec<str>, pwsh: bool) -> (str, str) {
+priv fn sys_pick_shell(bash: Vec<str>, pwsh: bool) -> (str, str) {
     if !bash.is_empty() {
         return (bash[0].clone(), "bash")
     }
@@ -67,9 +67,9 @@ pub fn sys_term_width() -> u64 needs { std.sys.Tty } {
 }
 
 // Output setup is a no-op on Unix; Windows turns on virtual terminal output.
-pub fn sys_output_setup() {}
+priv fn sys_output_setup() {}
 
-pub fn sys_output_restore() {}
+priv fn sys_output_restore() {}
 
 // ============================================================================
 // Running shell scripts

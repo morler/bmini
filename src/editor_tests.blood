@@ -67,7 +67,7 @@ priv fn ed_test_read_tokens(
     command_names: [str],
     arg_specs: [EditorArgSpec],
 ) -> (EditorResult, str) needs { std.sys.Stdio, std.sys.Fs } {
-    let sink = EditorSink.buffer()
+    let sink = EditorSink {}
     let at: u64 = 0
     let res = read_line(
         { =>
@@ -88,7 +88,7 @@ priv fn ed_test_read_tokens(
         command_names,
         arg_specs,
     )
-    (res, sink.text())
+    (res, sink.buf.to_str() ?? "")
 }
 
 priv fn ed_test_read(

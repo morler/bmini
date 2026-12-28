@@ -127,7 +127,7 @@ pub fn is_project_trusted(cwd: str) -> bool needs { std.sys.Env, std.sys.Fs } {
 }
 
 // Session-override variant of is_project_trusted: cached trust decision wins.
-pub fn is_project_trusted_session(cwd: str, checked: bool, trusted: bool) -> bool needs { std.sys.Env, std.sys.Fs } {
+priv fn is_project_trusted_session(cwd: str, checked: bool, trusted: bool) -> bool needs { std.sys.Env, std.sys.Fs } {
     if checked {
         return trusted
     }
@@ -534,7 +534,7 @@ pub fn find_skill_with(cwd: str, name: str, include_project: bool) -> Option<Ski
 }
 
 // Look up a skill by name among skills visible for cwd.
-pub fn find_skill(cwd: str, name: str) -> Option<Skill> needs { std.sys.Env, std.sys.Fs } {
+priv fn find_skill(cwd: str, name: str) -> Option<Skill> needs { std.sys.Env, std.sys.Fs } {
     find_skill_with(cwd, name, is_project_trusted(cwd))
 }
 
@@ -583,6 +583,6 @@ pub fn skills_prompt_section(cwd: str, active_skills: Vec<str> = []) -> str need
 }
 
 // State-backed skills prompt section.
-pub fn skills_prompt_section_state(cwd: str, st: AppState) -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn skills_prompt_section_state(cwd: str, st: AppState) -> str needs { std.sys.Env, std.sys.Fs } {
     skills_prompt_section(cwd, st.active_skills)
 }
