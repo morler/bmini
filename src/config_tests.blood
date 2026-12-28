@@ -222,7 +222,7 @@ test "load config legacy missing key called out" {
         let cfg = Config {}
         let err = cfg_test_load_into(mut cfg) ?? MiniError.Message { msg: "" }
         assert cfg_test_is_no_key(err)
-        assert err.text() == "no API key for clinepass: run mini and use /login, or set CLINE_API_KEY"
+        assert err.text() == "no API key for clinepass: run bmini and use /login, or set CLINE_API_KEY"
         assert cfg.provider == "clinepass"
         assert cfg.base_url == "https://api.cline.bot/api/v1"
         assert cfg.key == ""

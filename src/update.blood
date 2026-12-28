@@ -4,8 +4,8 @@ namespace mini
 // Self-updater (port of update.go)
 // ============================================================================
 
-pub const UPDATE_API_URL: str = "https://api.github.com/repos/arnavprabhu/mini/releases/latest"
-pub const UPDATE_DOWNLOAD_URL: str = "https://github.com/arnavprabhu/mini/releases"
+pub const UPDATE_API_URL: str = "https://api.github.com/repos/morler/bmini/releases/latest"
+pub const UPDATE_DOWNLOAD_URL: str = "https://github.com/morler/bmini/releases"
 pub const UPDATE_CHECK_TTL_SECS: i64 = 21_600
 pub const UPDATE_CHECK_WAIT_MS: u64 = 350u64
 
@@ -98,11 +98,11 @@ pub fn version_newer(latest: str, current: str) -> bool {
 pub fn update_asset_name(os_name: str, arch_name: str) -> str fails { MiniError } {
     if os_name == "darwin" || os_name == "linux" {
         if arch_name == "arm64" || arch_name == "amd64" {
-            return "mini-$os_name-$arch_name"
+            return "bmini-$os_name-$arch_name"
         }
     } else if os_name == "windows" {
         if arch_name == "arm64" || arch_name == "amd64" {
-            return "mini-windows-$arch_name.exe"
+            return "bmini-windows-$arch_name.exe"
         }
     }
     fail err_msg("unsupported platform $os_name/$arch_name")
@@ -369,7 +369,7 @@ priv fn current_exe_path() -> str needs { std.sys.Fs, std.sys.Env } fails { Mini
     fail err_msg("could not determine executable path")
 }
 
-/// Downloads, verifies, and installs the target (or latest) release of mini.
+/// Downloads, verifies, and installs the target (or latest) release of bmini.
 pub fn run_update(
     cfg: UpdateConfig,
     target_version: str,
@@ -396,13 +396,13 @@ pub fn run_update(
         let now = cfg_now_unix(cfg)
         let _ = update_write_cache_at(cfg, UpdateCache { latest: fetched.clone(), checked_at: now }) ?? ()
         if cfg.version != "dev" && !version_newer(fetched, cfg.version) {
-            out.push("mini ${cfg.version} is already up to date\n")
+            out.push("bmini ${cfg.version} is already up to date\n")
             return ()
         }
         fetched
     }
     let base = "${update_base_download_url_with(cfg)}/download/$tag"
-    out.push("downloading mini $tag ($asset)...\n")
+    out.push("downloading bmini $tag ($asset)...\n")
     let sums_raw = download_url_bytes_timeout("${base}/checksums.txt", 1_048_576u64, 120_000u64)?
     let sums_text = std.text.from_utf8_lossy(sums_raw.view_of())
     let want_sum = parse_checksum(sums_text, asset)?
@@ -419,7 +419,7 @@ pub fn run_update(
     }
     let now = cfg_now_unix(cfg)
     let _ = update_write_cache_at(cfg, UpdateCache { latest: tag.clone(), checked_at: now }) ?? ()
-    out.push("updated mini: ${cfg.version} -> $tag ($target)\n")
+    out.push("updated bmini: ${cfg.version} -> $tag ($target)\n")
 }
 
 pub fn run_update_default(
@@ -457,7 +457,7 @@ pub fn update_notice_with(cfg: UpdateConfig, cur_version: str) -> str needs { ht
         }
     }
     if version_newer(latest, cur_version) {
-        "update available: $cur_version → $latest · run 'mini update'"
+        "update available: $cur_version → $latest · run 'bmini update'"
     } else {
         ""
     }

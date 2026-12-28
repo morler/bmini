@@ -111,7 +111,7 @@ pub fn cmd_defs() -> Vec<CmdDef> {
         cmd_def_named("/code", "toggle codemode", []),
         cmd_def_named("/reasoning", "show or hide model thinking", ["/show-thinking"]),
         cmd_def_named("/help", "list commands and notes", []),
-        cmd_def_named("/quit", "quit mini", ["/exit"]),
+        cmd_def_named("/quit", "quit bmini", ["/exit"]),
     ]
 }
 
@@ -1381,11 +1381,11 @@ pub fn cmd_check_trust(mut app: AppState, mut input: CmdInput) -> bool needs {
     }
     let root = trust_root(cwd.clone())
     cmd_print_err("Do you trust the files in this folder?\n  ${root}")
-    cmd_print_err(ansi_dim("mini will load project instructions and skills from .mini and .agents here."))
+    cmd_print_err(ansi_dim("bmini will load project instructions and skills from .mini and .agents here."))
     let items: Vec<PickItem> = [
         PickItem { label: "Yes, trust this folder", note: "remember and load .mini and .agents skills" },
         PickItem { label: "No, skip project files", note: "use global skills only for this session" },
-        PickItem { label: "No, exit", note: "quit mini" },
+        PickItem { label: "No, exit", note: "quit bmini" },
     ]
     let picked = cmd_pick(
         mut input,

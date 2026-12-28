@@ -637,7 +637,7 @@ pub fn ed_default_menu() -> Vec<EditorMenuItem> {
         EditorMenuItem { label: "/code", note: "toggle codemode" },
         EditorMenuItem { label: "/reasoning", note: "show or hide model thinking" },
         EditorMenuItem { label: "/help", note: "list commands and notes" },
-        EditorMenuItem { label: "/quit", note: "quit mini" },
+        EditorMenuItem { label: "/quit", note: "quit bmini" },
     ]
 }
 

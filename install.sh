@@ -1,12 +1,12 @@
 #!/bin/sh
-# Install mini on macOS and Linux.
+# Install bmini on macOS and Linux.
 # Environment: MINI_VERSION, MINI_INSTALL_DIR, MINI_DOWNLOAD_URL, MINI_NO_MODIFY_PATH,
 #              MINI_FROM_SOURCE, MINI_REPO_URL.
 set -eu
 
-repo=arnavprabhu/mini
-repo_url=${MINI_REPO_URL:-https://github.com/arnavprabhu/mini.git}
-download_url=${MINI_DOWNLOAD_URL:-https://github.com/arnavprabhu/mini/releases}
+repo=morler/bmini
+repo_url=${MINI_REPO_URL:-https://github.com/morler/bmini.git}
+download_url=${MINI_DOWNLOAD_URL:-https://github.com/morler/bmini/releases}
 version=${MINI_VERSION:-}
 no_modify_path=${MINI_NO_MODIFY_PATH:-}
 from_source=${MINI_FROM_SOURCE:-}
@@ -52,7 +52,7 @@ if [ "$os" = darwin ] && [ "$arch" = amd64 ]; then
 	fi
 fi
 
-asset=mini-$os-$arch
+asset=bmini-$os-$arch
 
 # Settings.
 if [ -n "${MINI_INSTALL_DIR:-}" ]; then
@@ -71,7 +71,7 @@ else
 	base=$download_url/latest/download
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/mini-install.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bmini-install.XXXXXX")
 new=
 path_tmp=
 cleanup() {
@@ -100,7 +100,7 @@ find_blood() {
 }
 
 # build_from_source clones the repo (or uses a local path in MINI_REPO_URL) and
-# compiles mini with the Blood toolchain.
+# compiles bmini with the Blood toolchain.
 build_from_source() {
 	blood_bin=$(find_blood) || err "Blood compiler not found.
 Install Blood first:
@@ -110,7 +110,7 @@ Then re-run with MINI_FROM_SOURCE=1."
 	command -v git >/dev/null 2>&1 || err "git is required when building from source (MINI_FROM_SOURCE=1)"
 
 	src_dir=$tmp/src
-	note "building mini from source with $($blood_bin --version)..."
+	note "building bmini from source with $($blood_bin --version)..."
 	if [ -n "$version" ]; then
 		git clone --depth 1 --branch "$version" "$repo_url" "$src_dir"
 	else
@@ -175,12 +175,12 @@ else
 fi
 
 # Write next to the old binary and rename over it, so replacing a running
-# mini is safe.
+# bmini is safe.
 mkdir -p "$install_dir"
-new=$install_dir/.mini.$$.tmp
+new=$install_dir/.bmini.$$.tmp
 cp "$tmp/$asset" "$new"
 chmod 755 "$new"
-mv -f "$new" "$install_dir/mini"
+mv -f "$new" "$install_dir/bmini"
 new=
 
 path_has_dir() {
@@ -211,13 +211,13 @@ fish_escape() {
 changed=
 already=
 # add_line makes the given line the one line of file that ends with the
-# "# mini" marker: it appends it when there is none, replaces a different one
+# "# bmini" marker: it appends it when there is none, replaces a different one
 # and does nothing when it is already exactly there.
 add_line() {
 	file=$1
 	line=$2
 	mkdir -p "$(dirname "$file")"
-	if [ -f "$file" ] && grep -q '# mini$' "$file"; then
+	if [ -f "$file" ] && grep -q '# bmini$' "$file"; then
 		if grep -qxF -e "$line" "$file"; then
 			message="PATH is already set in $file; open a new terminal for it to take effect"
 			if [ -n "$already" ]; then
@@ -230,11 +230,11 @@ $message"
 		fi
 		# Rewrite through a temporary file in the same directory, so the file
 		# keeps its mode. A symbolic link is written through, not replaced.
-		path_tmp=$file.mini.$$
+		path_tmp=$file.bmini.$$
 		rm -f "$path_tmp"
 		cp -p "$file" "$path_tmp"
 		MINI_LINE=$line awk '
-			/# mini$/ {
+			/# bmini$/ {
 				if (!done) { print ENVIRON["MINI_LINE"]; done = 1 }
 				next
 			}
@@ -259,7 +259,7 @@ $message"
 
 if ! path_has_dir "$install_dir" && [ "$no_modify_path" != 1 ]; then
 	shell_name=$(basename "${SHELL:-sh}")
-	path_line="export PATH=$(single_quote "$install_dir"):\"\$PATH\" # mini"
+	path_line="export PATH=$(single_quote "$install_dir"):\"\$PATH\" # bmini"
 	case $shell_name in
 	zsh) add_line "${ZDOTDIR:-$home}/.zshrc" "$path_line" ;;
 	bash)
@@ -268,16 +268,16 @@ if ! path_has_dir "$install_dir" && [ "$no_modify_path" != 1 ]; then
 			add_line "$home/.bash_profile" "$path_line"
 		fi
 		;;
-	fish) add_line "$home/.config/fish/config.fish" "set -gx PATH $(fish_escape "$install_dir") \$PATH # mini" ;;
+	fish) add_line "$home/.config/fish/config.fish" "set -gx PATH $(fish_escape "$install_dir") \$PATH # bmini" ;;
 	*) add_line "$home/.profile" "$path_line" ;;
 	esac
 fi
 
-version_line=$("$install_dir/mini" -version 2>/dev/null || true)
+version_line=$("$install_dir/bmini" -version 2>/dev/null || true)
 if [ -n "$version_line" ]; then
 	note "$version_line"
 fi
-note "installed to $install_dir/mini"
+note "installed to $install_dir/bmini"
 if [ -n "$changed" ]; then
 	printf 'updated PATH in:%s\n' "$changed"
 	note "open a new terminal for PATH to take effect"

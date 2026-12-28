@@ -403,12 +403,12 @@ pub fn provider_key(p: Provider) -> str needs { std.sys.Env, std.sys.Fs } {
     provider_key_with(p, .None)
 }
 
-// provider_has_saved_auth_with reports whether p has credentials stored by mini.
+// provider_has_saved_auth_with reports whether p has credentials stored by bmini.
 pub fn provider_has_saved_auth_with(p: Provider, oauth_has_saved: bool) -> bool {
     p.key != "" || ((p.oauth || p.name == "clinepass") && oauth_has_saved)
 }
 
-// provider_has_saved_auth reports whether p has credentials stored by mini (Wave 1 wrapper).
+// provider_has_saved_auth reports whether p has credentials stored by bmini (Wave 1 wrapper).
 pub fn provider_has_saved_auth(p: Provider) -> bool {
     provider_has_saved_auth_with(p, false)
 }
@@ -416,13 +416,13 @@ pub fn provider_has_saved_auth(p: Provider) -> bool {
 // prov_no_key_err builds the missing-key/sign-in error, wrapping NoKey.
 pub fn prov_no_key_err(p: Provider) -> MiniError {
     if p.oauth {
-        return err_no_key("no API key for ${p.name}: run mini and use /login ${p.name} to sign in")
+        return err_no_key("no API key for ${p.name}: run bmini and use /login ${p.name} to sign in")
     }
     let name = p.key_env
     if name == "" {
         name = "MINI_API_KEY"
     }
-    err_no_key("no API key for ${p.name}: run mini and use /login, or set ${name}")
+    err_no_key("no API key for ${p.name}: run bmini and use /login, or set ${name}")
 }
 
 // ============================================================================
@@ -727,7 +727,7 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Random }
 // Thinking levels
 // ============================================================================
 
-// think_levels lists the thinking levels mini understands.
+// think_levels lists the thinking levels bmini understands.
 pub const THINK_LEVELS: [str; 9] = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
 
 // think_levels_vec returns a fresh owned list of thinking levels.

@@ -36,10 +36,10 @@ jobs:
       - run: blood pkg fetch
       - run: blood check
       - run: blood test
-      - run: blood build -o mini
-      - run: ./mini -version
-      - run: ./mini read README.md 1 5
-      - run: ./mini bash 'echo hello'
+      - run: blood build -o bmini
+      - run: ./bmini -version
+      - run: ./bmini read README.md 1 5
+      - run: ./bmini bash 'echo hello'
 
   install:
     strategy:
@@ -63,12 +63,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tmp="$RUNNER_TEMP/mini-install-test"
+          tmp="$RUNNER_TEMP/bmini-install-test"
           rm -rf "$tmp"
           mkdir -p "$tmp/home" "$tmp/install" "$tmp/release/latest/download" "$tmp/release/download/v0.7.0"
 
           blood pkg fetch
-          blood build -o "$tmp/mini"
+          blood build -o "$tmp/bmini"
 
           os=$(uname -s | tr 'A-Z' 'a-z')
           arch=$(uname -m)
@@ -76,9 +76,9 @@ jobs:
             x86_64|amd64) arch=amd64 ;;
             arm64|aarch64) arch=arm64 ;;
           esac
-          asset="mini-$os-$arch"
-          cp "$tmp/mini" "$tmp/release/latest/download/$asset"
-          cp "$tmp/mini" "$tmp/release/download/v0.7.0/$asset"
+          asset="bmini-$os-$arch"
+          cp "$tmp/bmini" "$tmp/release/latest/download/$asset"
+          cp "$tmp/bmini" "$tmp/release/download/v0.7.0/$asset"
           if command -v sha256sum >/dev/null 2>&1; then
             sum=$(sha256sum "$tmp/release/latest/download/$asset" | awk '{print $1}')
           else
@@ -98,13 +98,13 @@ jobs:
           export MINI_INSTALL_DIR="$tmp/install"
 
           sh install.sh
-          "$tmp/install/mini" -version
-          [ "$("$tmp/install/mini" bash 'echo hello')" = hello ]
+          "$tmp/install/bmini" -version
+          [ "$("$tmp/install/bmini" bash 'echo hello')" = hello ]
 
           # Second run is idempotent on PATH.
           sh install.sh | tee "$tmp/second.out"
           grep -qF "PATH is already set in $HOME/.bashrc; open a new terminal for it to take effect" "$tmp/second.out"
-          [ "$(grep -c '# mini$' "$HOME/.bashrc")" -eq 1 ]
+          [ "$(grep -c '# bmini$' "$HOME/.bashrc")" -eq 1 ]
 
           # Corrupted checksum fails and installs nothing.
           printf '%064d  %s\n' 0 "$asset" >"$tmp/release/latest/download/checksums.txt"
@@ -112,8 +112,8 @@ jobs:
             echo "installer should have failed on bad checksum"
             exit 1
           fi
-          [ ! -e "$tmp/install2/mini" ]
+          [ ! -e "$tmp/install2/bmini" ]
 
           # Source build install mode with Blood.
           MINI_FROM_SOURCE=1 MINI_REPO_URL="$PWD" MINI_INSTALL_DIR="$tmp/install-src" MINI_NO_MODIFY_PATH=1 sh install.sh
-          "$tmp/install-src/mini" -version
+          "$tmp/install-src/bmini" -version

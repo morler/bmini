@@ -4,7 +4,7 @@ namespace mini
 // System prompt builder (port of agent.go)
 // ============================================================================
 
-pub const PROMPT_INTRO: str = r#"You are mini, a coding agent running in the user's terminal. You work in the user's real project with real tools; every change takes effect immediately.
+pub const PROMPT_INTRO: str = r#"You are bmini, a coding agent running in the user's terminal. You work in the user's real project with real tools; every change takes effect immediately.
 
 How to work:
 - Look before you act. Read the relevant files and search the code before changing anything. Never guess at file contents, APIs or command output.
@@ -58,11 +58,11 @@ pub fn codemode_section(shell_kind: str) -> str {
         }
         let joined = std.text.join(parts, " ")
         let note = if t.name == "write" {
-            "   (content can come from stdin: cat <<'EOF' | mini write <path>)"
+            "   (content can come from stdin: cat <<'EOF' | bmini write <path>)"
         } else {
             ""
         }
-        b.push_str("  mini ${t.name} ${joined} — ${t.desc}${note}\n")
+        b.push_str("  bmini ${t.name} ${joined} — ${t.desc}${note}\n")
     }
     b.push_str("plus every normal Unix command.\n")
     b.finish()

@@ -426,7 +426,7 @@ pub fn oauth_external_token(provider_name: str) -> Option<(OAuthToken, str)> nee
     Option.Some((tok, path))
 }
 
-/// Returns the OAuth token from mini's store or an external CLI store.
+/// Returns the OAuth token from bmini's store or an external CLI store.
 pub fn oauth_get_token(provider_name: str) -> Option<OAuthToken> needs { std.sys.Env, std.sys.Fs } {
     let m = oauth_read_all()
     let saved: Option<OAuthToken> = if m.get_view(provider_name) is .Some(t) {
@@ -736,13 +736,13 @@ pub fn oauth_refresh_token(provider_name: str, cur: OAuthToken) -> OAuthToken ne
 
 priv fn prov_no_key_msg(p: Provider) -> str {
     if p.oauth {
-        "no key for ${p.name}: run mini and use /login ${p.name} to sign in"
+        "no key for ${p.name}: run bmini and use /login ${p.name} to sign in"
     } else {
         let name = p.key_env.clone()
         if name.is_empty() {
             name = "MINI_API_KEY"
         }
-        "no key for ${p.name}: run mini and use /login, or set ${name}"
+        "no key for ${p.name}: run bmini and use /login, or set ${name}"
     }
 }
 
@@ -1087,7 +1087,7 @@ priv fn handle_callback_peer(move peer: std.os.Fd, state: str) -> Result<Option<
         send_http_response(peer, "400 Bad Request", "")
         return Result.Ok(Option.None)
     }
-    send_http_response(peer, "200 OK", "<html><body><h2>Signed in to mini</h2><p>You can close this tab and return to your terminal.</p></body></html>")
+    send_http_response(peer, "200 OK", "<html><body><h2>Signed in to bmini</h2><p>You can close this tab and return to your terminal.</p></body></html>")
     Result.Ok(Option.Some(code))
 }
 

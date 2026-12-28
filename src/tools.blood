@@ -185,7 +185,7 @@ pub fn builtin_tools() -> Vec<ToolDef> {
     })
     out.push(ToolDef {
         name: "code",
-        desc: "Run a bash script; every mini tool is available as a command",
+        desc: "Run a bash script; every bmini tool is available as a command",
         params: [
             param("script", "string", "bash script to run", true),
             param("timeout", "integer", "timeout in seconds (default 120)", false),

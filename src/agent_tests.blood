@@ -250,7 +250,7 @@ test "TestPromptIntroLines" {
 }
 
 test "TestPromptIntroLoadedFromRawString" {
-    assert PROMPT_INTRO.starts_with("You are mini, a coding agent running in the user's terminal.")
+    assert PROMPT_INTRO.starts_with("You are bmini, a coding agent running in the user's terminal.")
     assert PROMPT_INTRO.ends_with("say so plainly.\n")
 }
 
@@ -341,11 +341,11 @@ test "TestSubagentTools" {
 test "TestCodemodeSection" {
     let sec = codemode_section("bash")
     assert sec.starts_with("Codemode: you have one tool, `code`, which runs a bash script.")
-    assert sec.contains("  mini read <path> [offset] [limit] — Read lines of a file\n")
-    assert sec.contains("   (content can come from stdin: cat <<'EOF' | mini write <path>)")
-    assert !sec.contains("mini bash ")
-    assert !sec.contains("mini code ")
-    assert !sec.contains("mini agent ")
+    assert sec.contains("  bmini read <path> [offset] [limit] — Read lines of a file\n")
+    assert sec.contains("   (content can come from stdin: cat <<'EOF' | bmini write <path>)")
+    assert !sec.contains("bmini bash ")
+    assert !sec.contains("bmini code ")
+    assert !sec.contains("bmini agent ")
     assert sec.ends_with("plus every normal Unix command.\n")
     let ps = codemode_section("powershell")
     assert ps.contains("PowerShell script")

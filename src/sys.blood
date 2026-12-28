@@ -131,7 +131,7 @@ priv fn shell_wait(mut child: std.sys.IoChild, timeout_ns: u64) -> ShellWaitOutc
 }
 
 // build_shell_env copies the environment with the directory of this
-// executable prepended to PATH, so codemode scripts find the mini binary.
+// executable prepended to PATH, so codemode scripts find the bmini binary.
 priv fn build_shell_env() -> Option<Vec<str>> needs { std.sys.Env, std.sys.Process } {
     let exe = try { std.sys.Process.self_path()? } catch {
         std.sys.IoError { .. } => return .None

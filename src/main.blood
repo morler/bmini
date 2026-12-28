@@ -36,7 +36,7 @@ priv fn cli_is_no_key(e: MiniError) -> bool {
 
 // version_line formats the one line printed by -version.
 pub fn version_line(v: str) -> str {
-    "mini ${v} ${host_os_name()}/${host_arch_name()}"
+    "bmini ${v} ${host_os_name()}/${host_arch_name()}"
 }
 
 // stdin_not_terminal reports whether stdin is a pipe or a file.
@@ -130,7 +130,7 @@ pub struct ParsedFlags {
     pub positional: Vec<str> = [],
 }
 
-const CLI_USAGE: str = "usage: mini [flags]\n  -p <prompt>           one-shot prompt\n  -m, -model <ref>      model, provider/model or provider/model:level\n  -provider <name>      provider name\n  -thinking <level>     thinking level\n  -list-models [filter] list the provider's models and exit\n  -code                 codemode on\n  -c                    continue the last session of this directory\n  -r                    start with the session picker\n  -v                    show the model's reasoning\n  -version              print the version and exit\n  -h, -help             print this usage and exit\n"
+const CLI_USAGE: str = "usage: bmini [flags]\n  -p <prompt>           one-shot prompt\n  -m, -model <ref>      model, provider/model or provider/model:level\n  -provider <name>      provider name\n  -thinking <level>     thinking level\n  -list-models [filter] list the provider's models and exit\n  -code                 codemode on\n  -c                    continue the last session of this directory\n  -r                    start with the session picker\n  -v                    show the model's reasoning\n  -version              print the version and exit\n  -h, -help             print this usage and exit\n"
 
 // parse_cli_flags parses the flags accepted by main (args excludes argv[0]).
 pub fn parse_cli_flags(args: Vec<str>) -> Result<ParsedFlags, (u8, str)> {
@@ -275,7 +275,7 @@ pub fn run_tool_cli(
             v = cli_read_stdin_all()
             stdin_used = true
         } else {
-            return Result.Err((2u8, "usage: mini ${t.name} <param> [param]..."))
+            return Result.Err((2u8, "usage: bmini ${t.name} <param> [param]..."))
         }
 
         if p.typ == "integer" {
@@ -415,10 +415,15 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
     std.tasks.Tasks,
 } {
     // std.os.args() already excludes argv[0] on the native runtime. Accept a
-    // Go-style argv[0] of "mini" too, for in-process callers that mirror os.Args.
+    // Go-style argv[0] of "bmini" (or legacy "mini") too, for in-process
+    // callers that mirror os.Args.
     let rest = args.clone()
     if rest.len() > 1u64
-        && (rest[0] == "mini"
+        && (rest[0] == "bmini"
+            || rest[0] == "bmini.exe"
+            || rest[0].ends_with("/bmini")
+            || rest[0].ends_with("\\bmini.exe")
+            || rest[0] == "mini"
             || rest[0] == "mini.exe"
             || rest[0].ends_with("/mini")
             || rest[0].ends_with("\\mini.exe"))
@@ -434,7 +439,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         let target = ""
         if rest.len() > 1u64 {
             if rest[1] == "-h" || rest[1] == "--help" {
-                cli_err("usage: mini update [version]")
+                cli_err("usage: bmini update [version]")
                 return 0u8
             }
             target = rest[1].clone()

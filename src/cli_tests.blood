@@ -63,8 +63,8 @@ test "model_line formatting" {
 test "version_line formatting" {
     let os_name = host_os_name()
     let arch_name = host_arch_name()
-    assert version_line("v0.3.0") == "mini v0.3.0 ${os_name}/${arch_name}"
-    assert version_line("dev") == "mini dev ${os_name}/${arch_name}"
+    assert version_line("v0.3.0") == "bmini v0.3.0 ${os_name}/${arch_name}"
+    assert version_line("dev") == "bmini dev ${os_name}/${arch_name}"
 }
 
 test "flag_arg_error rejects resume combos" {
@@ -301,7 +301,7 @@ test "run_tool_cli maps args stdin and errors" {
             .Err(err) => {
                 let (code, msg) = err
                 assert code == 2u8
-                assert msg == "usage: mini read <param> [param]..."
+                assert msg == "usage: bmini read <param> [param]..."
             }
             .Ok(_) => assert false,
         }
@@ -337,7 +337,7 @@ test "run_cli version and help" {
         let code = run_cli(["-version"])
         assert code == 0u8
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out == "mini ${VERSION} ${host_os_name()}/${host_arch_name()}\n"
+        assert out == "bmini ${VERSION} ${host_os_name()}/${host_arch_name()}\n"
         std.sys.Stdio.Capture.clear_stdout()
         let code0 = run_cli(["mini", "-version"])
         assert code0 == 0u8
@@ -348,7 +348,7 @@ test "run_cli version and help" {
         let hcode = run_cli(["-h"])
         assert hcode == 0u8
         assert std.sys.Stdio.Capture.stdout_text()?.is_empty()
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("usage: mini")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("usage: bmini")
 
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
@@ -375,7 +375,7 @@ test "run_cli update help" {
     } {
         let code = run_cli(["update", "-h"])
         assert code == 0u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: mini update [version]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: bmini update [version]\n"
         assert http.ClientStubCtrl.request_count() == 0u64
     }
 }
@@ -604,7 +604,7 @@ test "run_cli tool mode read and errors" {
         std.sys.Stdio.Capture.set_tty(true)
         let c3 = run_cli(["read"])
         assert c3 == 2u8
-        assert std.sys.Stdio.Capture.stderr_text()? == "usage: mini read <param> [param]...\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: bmini read <param> [param]...\n"
     }
 }
 

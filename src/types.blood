@@ -1,9 +1,9 @@
 namespace mini
 
-// Version constant for mini (overridable for release builds).
+// Version constant for bmini (overridable for release builds).
 pub const VERSION: str = "v0.7.0"
 
-// Common domain error type used across mini modules.
+// Common domain error type used across bmini modules.
 @derive(Eq, Show)
 pub enum MiniError {
     NoKey { msg: str },
@@ -30,7 +30,7 @@ pub fn err_no_key(msg: str) -> MiniError {
 }
 
 // ============================================================================
-// Core data structures shared across mini modules
+// Core data structures shared across bmini modules
 // ============================================================================
 
 @derive(Eq)

@@ -62,12 +62,12 @@ test "semver parsing and comparison" {
 }
 
 test "asset naming by platform" {
-    assert update_asset_name("darwin", "arm64")? == "mini-darwin-arm64"
-    assert update_asset_name("darwin", "amd64")? == "mini-darwin-amd64"
-    assert update_asset_name("linux", "arm64")? == "mini-linux-arm64"
-    assert update_asset_name("linux", "amd64")? == "mini-linux-amd64"
-    assert update_asset_name("windows", "arm64")? == "mini-windows-arm64.exe"
-    assert update_asset_name("windows", "amd64")? == "mini-windows-amd64.exe"
+    assert update_asset_name("darwin", "arm64")? == "bmini-darwin-arm64"
+    assert update_asset_name("darwin", "amd64")? == "bmini-darwin-amd64"
+    assert update_asset_name("linux", "arm64")? == "bmini-linux-arm64"
+    assert update_asset_name("linux", "amd64")? == "bmini-linux-amd64"
+    assert update_asset_name("windows", "arm64")? == "bmini-windows-arm64.exe"
+    assert update_asset_name("windows", "amd64")? == "bmini-windows-amd64.exe"
     let err = try {
         let _ = update_asset_name("freebsd", "amd64")?
         ""
@@ -78,8 +78,8 @@ test "asset naming by platform" {
 }
 
 test "checksum line parsing" {
-    let data = "AABBCC  mini-linux-amd64\r\n112233  mini-darwin-arm64\r\n"
-    assert parse_checksum(data, "mini-linux-amd64")? == "aabbcc"
+    let data = "AABBCC  bmini-linux-amd64\r\n112233  bmini-darwin-arm64\r\n"
+    assert parse_checksum(data, "bmini-linux-amd64")? == "aabbcc"
     let err = try {
         let _ = parse_checksum(data, "missing")?
         ""
@@ -110,7 +110,7 @@ test "fetch_latest_version redirect fallback with Location header" {
         http.Client.Stub(http.ClientStubConfig.empty()),
     } {
         let h = http.ClientHeaders.new()
-        h.set("Location", "https://github.com/arnavprabhu/mini/releases/tag/v0.6.0") ?? ()
+        h.set("Location", "https://github.com/morler/bmini/releases/tag/v0.6.0") ?? ()
         http.ClientStubCtrl.add_route(http.StubRoute.text(http.Method.Get, http.StubMatch.Exact { path: "/api" }, 403u16, "rate limit"))
         http.ClientStubCtrl.add_route(http.StubRoute.ok(http.Method.Get, http.StubMatch.Exact { path: "/releases/latest" }, 302u16, move h, std.bytes.of_str("")))
         let cfg = UpdateConfig {
@@ -177,8 +177,8 @@ test "updater up-to-date bad checksum and install" {
             let cfg = test_update_config(cache_path, "v0.4.0")
             let out = ""
             run_update(cfg, "", target, mut out)?
-            assert out.contains("downloading mini v0.5.0 ($asset)...")
-            assert out.contains("updated mini: v0.4.0 -> v0.5.0")
+            assert out.contains("downloading bmini v0.5.0 ($asset)...")
+            assert out.contains("updated bmini: v0.4.0 -> v0.5.0")
             let got = std.sys.Fs.read(target)?
             assert std.text.from_utf8_lossy(got.view_of()) == script
             let st_show = std.text.show(std.sys.Fs.stat(target)?)
@@ -216,7 +216,7 @@ test "update notice behavior" {
         std.sys.Env.Test.unset("MINI_NO_UPDATE_CHECK")
 
         // Cold cache fetches latest and shows notice.
-        let want = "update available: v0.4.0 → v0.5.0 · run 'mini update'"
+        let want = "update available: v0.4.0 → v0.5.0 · run 'bmini update'"
         assert update_notice_with(cfg, "v0.4.0") == want
         assert http.ClientStubCtrl.request_count() == 1u64
 

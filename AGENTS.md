@@ -1,6 +1,6 @@
-# mini
+# bmini
 
-`mini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`, Clang 16+, LLD).
+`bmini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`, Clang 16+, LLD). It is a fork of [arnavprabhu/mini](https://github.com/arnavprabhu/mini) and keeps its configuration paths and `MINI_*` environment variables for compatibility.
 
 ## Commands
 
@@ -9,8 +9,8 @@ blood pkg fetch          # fetch locked dependencies (http, regex)
 blood check              # type + ownership + effect check
 blood lint               # static lints (use `blood lint --fix src/*.blood` for auto-fixes)
 blood test               # run all 344 unit and integration tests
-blood build -o mini      # build native binary
-./mini -version          # smoke-check binary
+blood build -o bmini     # build native binary
+./bmini -version         # smoke-check binary
 ```
 
 ## Layout
@@ -24,9 +24,8 @@ blood build -o mini      # build native binary
 - `src/*_tests.blood`: 18 Blood test suites (344 tests) covering all 22 source modules.
 - `.github/workflows/ci.yml` / `.github/workflows/release.yml`: CI verification (tests + installer checks) and tag-triggered release builds on Linux (`amd64`, `arm64`) and macOS (`arm64`).
 - `install.sh` / `install.ps1`: installers supporting SHA-256 verified release binaries and `MINI_FROM_SOURCE=1` Blood builds.
-- `site/`: static landing page (`https://mini.arnavprabhu.com`) deployed via Vercel (`cd site && vercel --prod`).
 
 ## Releases
 
 - Version constant lives in `src/types.blood` (`VERSION`).
-- Pushing a `v*` tag (for example `v0.7.0`) triggers `.github/workflows/release.yml`, which runs `blood pkg fetch`, `blood check`, `blood test`, and `blood build` on Linux (`amd64`, `arm64`) and macOS (`arm64`), generates `checksums.txt`, and publishes the GitHub release with `mini-linux-amd64`, `mini-linux-arm64`, `mini-darwin-arm64`, `checksums.txt`, `install.sh`, and `install.ps1`.
+- Pushing a `v*` tag (for example `v0.7.0`) triggers `.github/workflows/release.yml`, which runs `blood pkg fetch`, `blood check`, `blood test`, and `blood build` on Linux (`amd64`, `arm64`) and macOS (`arm64`), generates `checksums.txt`, and publishes the GitHub release with `bmini-linux-amd64`, `bmini-linux-arm64`, `bmini-darwin-arm64`, `checksums.txt`, `install.sh`, and `install.ps1`.

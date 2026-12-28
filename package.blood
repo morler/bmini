@@ -1,5 +1,5 @@
 Package {
-    name: "mini"
+    name: "bmini"
     entry: "mini.main"
     src: "src"
     ffi: Ffi {}

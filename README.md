@@ -1,58 +1,62 @@
-<img src="assets/header.svg" alt="mini" width="100%">
+<img src="assets/header.svg" alt="bmini" width="100%">
 
 A small terminal coding agent written in [Blood](https://github.com/anomalyco/blood):
 zero garbage collector, compile-time ownership and algebraic effects, one native
-binary ([mini.arnavprabhu.com](https://mini.arnavprabhu.com)). It runs shell
-commands and edits files in your working directory **without asking for
-confirmation**; run it in a directory you trust.
+binary. It runs shell commands and edits files in your working directory
+**without asking for confirmation**; run it in a directory you trust.
+
+bmini is a fork of [mini](https://github.com/arnavprabhu/mini) by Arnav Prabhu,
+licensed under MIT (see [LICENSE](LICENSE)). The original authorship and
+license are preserved; configuration paths and environment variables from mini
+remain supported for compatibility.
 
 ## Install
 
 macOS and Linux:
 
-    curl -fsSL https://github.com/arnavprabhu/mini/releases/latest/download/install.sh | sh
+    curl -fsSL https://github.com/morler/bmini/releases/latest/download/install.sh | sh
 
 Windows, in PowerShell:
 
-    irm https://github.com/arnavprabhu/mini/releases/latest/download/install.ps1 | iex
+    irm https://github.com/morler/bmini/releases/latest/download/install.ps1 | iex
 
-The installers put `mini` in `~/.local/bin` (macOS and Linux) or
-`%LOCALAPPDATA%\Programs\mini` (Windows), add that directory to `PATH` in your
+The installers put `bmini` in `~/.local/bin` (macOS and Linux) or
+`%LOCALAPPDATA%\Programs\bmini` (Windows), add that directory to `PATH` in your
 shell's start-up file when it is missing, and print the installed version. Open
 a new terminal afterwards.
 
 | variable | default | meaning |
 |---|---|---|
 | `MINI_VERSION` | latest release | a tag to install, such as `v0.7.0` |
-| `MINI_INSTALL_DIR` | `~/.local/bin` (macOS, Linux), `%LOCALAPPDATA%\Programs\mini` (Windows) | where `mini` goes |
-| `MINI_DOWNLOAD_URL` | `https://github.com/arnavprabhu/mini/releases` | where the release files come from |
+| `MINI_INSTALL_DIR` | `~/.local/bin` (macOS, Linux), `%LOCALAPPDATA%\Programs\bmini` (Windows) | where `bmini` goes |
+| `MINI_DOWNLOAD_URL` | `https://github.com/morler/bmini/releases` | where the release files come from |
 | `MINI_NO_MODIFY_PATH` | off | `1` never edits your shell start-up files |
 | `MINI_FROM_SOURCE` | off | `1` clones the repo and builds locally with the Blood compiler |
-| `MINI_REPO_URL` | `https://github.com/arnavprabhu/mini.git` | repository URL (or local path) used when `MINI_FROM_SOURCE=1` |
+| `MINI_REPO_URL` | `https://github.com/morler/bmini.git` | repository URL (or local path) used when `MINI_FROM_SOURCE=1` |
 
-To update, run `mini update` (or `mini update v0.7.0` for a specific release), or
-run the install command again. When opened interactively, `mini` checks for a
+To update, run `bmini update` (or `bmini update v0.7.0` for a specific release), or
+run the install command again. When opened interactively, `bmini` checks for a
 newer release (cached for 6 hours) and prints a one-line notice when one is
 available; set `MINI_NO_UPDATE_CHECK=1` to turn that check off. To uninstall,
-delete the `mini` binary (and `mini.exe` on Windows) and the line that ends with
-`# mini` from your shell's start-up file.
+delete the `bmini` binary (and `bmini.exe` on Windows) and the line that ends with
+`# bmini` from your shell's start-up file.
 
 Build and install from source with [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`, Clang 16+, LLD on Linux):
 
-    curl -fsSL https://github.com/arnavprabhu/mini/releases/latest/download/install.sh | MINI_FROM_SOURCE=1 sh
+    curl -fsSL https://github.com/morler/bmini/releases/latest/download/install.sh | MINI_FROM_SOURCE=1 sh
 
 Or manually from a local checkout:
 
-    git clone https://github.com/arnavprabhu/mini && cd mini
+    git clone https://github.com/morler/bmini && cd bmini
     blood pkg fetch
-    blood build -o ~/.local/bin/mini
+    blood build -o ~/.local/bin/bmini
 
 ## Windows
 
 Settings and provider keys go in `%USERPROFILE%\.config\mini\config` (see
 Configuration). The legacy key file `%USERPROFILE%\.config\mini\key` still works
 for `opencode`. Commands run through Git Bash when it is installed; otherwise
-`mini` uses PowerShell, and the model is told to write PowerShell in the `bash`
+`bmini` uses PowerShell, and the model is told to write PowerShell in the `bash`
 tool. Use a terminal with ANSI support: Windows Terminal, or any console on
 Windows 10 version 1511 or later. Note that Blood's Windows compiler target is
 experimental in `0.x` and prebuilt releases currently target Linux and macOS; on
@@ -69,17 +73,17 @@ dependencies pinned in `package.lock`.
     blood check              # type, ownership, and effect check
     blood lint               # static lints
     blood test               # run all 344 unit and integration tests
-    blood build -o mini      # build native binary
-    strip mini               # optional (Blood strips release binaries by default)
+    blood build -o bmini     # build native binary
+    strip bmini              # optional (Blood strips release binaries by default)
 
 ## Usage
 
-    mini                     interactive session
-    mini -p "prompt"         one-shot: run the agent until it finishes, then exit
-    mini update [version]    update mini to the latest (or given) release
-    mini <tool> [args...]    run one tool directly and print its result
+    bmini                    interactive session
+    bmini -p "prompt"        one-shot: run the agent until it finishes, then exit
+    bmini update [version]   update bmini to the latest (or given) release
+    bmini <tool> [args...]   run one tool directly and print its result
 
-On the first run with no key set, `mini` asks for a provider and a key and saves
+On the first run with no key set, `bmini` asks for a provider and a key and saves
 them in the config file. Setting `MINI_API_KEY` or the key file still works.
 
 Flags: `-m <ref>` or `-model <ref>` model, `provider/model` or
@@ -189,8 +193,8 @@ for Anthropic Claude models and Gemini on OpenRouter.
 ## Codemode
 
 With `-code` (or `MINI_CODE=1`) the model is offered only `code`, which runs a
-bash script. Every mini tool is a command inside scripts (the shell PATH starts
-with the directory of the `mini` binary), so a script can chain, loop and filter.
+bash script. Every bmini tool is a command inside scripts (the shell PATH starts
+with the directory of the `bmini` binary), so a script can chain, loop and filter.
 
 ## Display
 
@@ -253,7 +257,7 @@ last 1000) across sessions. `/hotkeys` prints this key list.
 | `/code` | toggle codemode |
 | `/reasoning [on\|off]`, `/show-thinking [on\|off]` | enable, disable or toggle showing model thinking (saved to config) |
 | `/help` | list commands and their notes |
-| `/quit`, `/exit` | quit mini |
+| `/quit`, `/exit` | quit bmini |
 
 A line starting with `!` runs the rest as a shell command, shows its output and
 adds it to the conversation, without calling the model.
@@ -278,7 +282,7 @@ to the working directory, each directory's `AGENTS.md` (or `CLAUDE.md` when ther
 is no `AGENTS.md`), along with available Agent Skills (`SKILL.md` or `<name>.md`)
 from `~/.agents/skills`, `~/.mini/skills`, `~/.config/mini/skills`, and—once you
 trust the folder—project `.agents/skills` and `.mini/skills`. When opened
-interactively in a never-seen-before directory, `mini` asks whether you trust the
+interactively in a never-seen-before directory, `bmini` asks whether you trust the
 folder (saved in `~/.config/mini/trusted.json`, mode `0600`) before loading
 project instructions or project skills. Set `MINI_TRUST=1` to trust non-interactive
 runs automatically.
@@ -288,8 +292,8 @@ runs automatically.
 Pushing a tag that starts with `v` (for example `v0.7.0`) triggers
 `.github/workflows/release.yml`: it runs `blood check`, `blood test`, and
 `blood build` on Linux (x86-64, arm64) and macOS (Apple Silicon), then publishes
-a GitHub release with `mini-darwin-arm64`, `mini-linux-arm64`,
-`mini-linux-amd64`, `checksums.txt`, `install.sh`, and `install.ps1`.
+a GitHub release with `bmini-darwin-arm64`, `bmini-linux-arm64`,
+`bmini-linux-amd64`, `checksums.txt`, `install.sh`, and `install.ps1`.
 
 ## License
 

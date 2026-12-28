@@ -1,4 +1,4 @@
-# Install mini on Windows. Runs in Windows PowerShell 5.1 and in PowerShell 7.
+# Install bmini on Windows. Runs in Windows PowerShell 5.1 and in PowerShell 7.
 # Environment: MINI_VERSION, MINI_INSTALL_DIR, MINI_DOWNLOAD_URL, MINI_NO_MODIFY_PATH,
 #              MINI_FROM_SOURCE, MINI_REPO_URL.
 #
@@ -12,10 +12,10 @@
         throw "error: $Message"
     }
 
-    $repo = 'arnavprabhu/mini'
-    $repoUrl = 'https://github.com/arnavprabhu/mini.git'
+    $repo = 'morler/bmini'
+    $repoUrl = 'https://github.com/morler/bmini.git'
     if ($env:MINI_REPO_URL) { $repoUrl = $env:MINI_REPO_URL }
-    $downloadUrl = 'https://github.com/arnavprabhu/mini/releases'
+    $downloadUrl = 'https://github.com/morler/bmini/releases'
     if ($env:MINI_DOWNLOAD_URL) { $downloadUrl = $env:MINI_DOWNLOAD_URL.TrimEnd('/') }
     $version = ''
     if ($env:MINI_VERSION) { $version = $env:MINI_VERSION }
@@ -23,7 +23,7 @@
     $fromSource = $env:MINI_FROM_SOURCE -eq '1'
 
     $installDir = $env:MINI_INSTALL_DIR
-    if (-not $installDir) { $installDir = Join-Path $env:LOCALAPPDATA 'Programs\mini' }
+    if (-not $installDir) { $installDir = Join-Path $env:LOCALAPPDATA 'Programs\bmini' }
     $installDir = $installDir.TrimEnd('\')
 
     $rawArch = $env:PROCESSOR_ARCHITEW6432
@@ -34,7 +34,7 @@
         'ARM64' { $arch = 'arm64' }
         default { Fail "unsupported architecture: $rawArch" }
     }
-    $asset = "mini-windows-$arch.exe"
+    $asset = "bmini-windows-$arch.exe"
 
     if ($version) { $base = "$downloadUrl/download/$version" } else { $base = "$downloadUrl/latest/download" }
 
@@ -43,7 +43,7 @@
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     } catch { }
 
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mini-install-' + [guid]::NewGuid().ToString('N'))
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('bmini-install-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $staged = $null
     try {
@@ -92,7 +92,7 @@
             }
             $srcDir = Join-Path $tmp 'src'
             $bloodVer = & $bloodBin --version
-            Write-Host "building mini from source with $bloodVer..."
+            Write-Host "building bmini from source with $bloodVer..."
             if ($version) {
                 & git clone --depth 1 --branch $version $repoUrl $srcDir
             } else {
@@ -128,16 +128,16 @@
             if ($actual -ne $expected) { Fail "checksum mismatch for ${asset}: expected $expected, got $actual" }
         }
 
-        # Install beside the old binary and rename over it, so a running mini is safe.
+        # Install beside the old binary and rename over it, so a running bmini is safe.
         New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-        $target = Join-Path $installDir 'mini.exe'
-        $backup = Join-Path $installDir 'mini.exe.old'
-        $staged = Join-Path $installDir ('mini.exe.new.' + [guid]::NewGuid().ToString('N'))
+        $target = Join-Path $installDir 'bmini.exe'
+        $backup = Join-Path $installDir 'bmini.exe.old'
+        $staged = Join-Path $installDir ('bmini.exe.new.' + [guid]::NewGuid().ToString('N'))
         Copy-Item -Path (Join-Path $tmp $asset) -Destination $staged -Force
         if (Test-Path $target) {
             Remove-Item -Path $target -Force -ErrorAction SilentlyContinue
             if (Test-Path $target) {
-                # The old mini is running: a running exe can be renamed but not overwritten.
+                # The old bmini is running: a running exe can be renamed but not overwritten.
                 if (Test-Path $backup) { Remove-Item -Path $backup -Force -ErrorAction SilentlyContinue }
                 Move-Item -Path $target -Destination $backup -Force
             }
@@ -176,7 +176,7 @@
             if ($noModifyPath) {
                 Write-Host "PATH was not modified (MINI_NO_MODIFY_PATH=1); add $installDir to PATH yourself"
             } else {
-                Write-Host "add $installDir to PATH to run mini from any directory"
+                Write-Host "add $installDir to PATH to run bmini from any directory"
             }
         }
     } finally {
