@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Interactive multiline terminal line editor.
 
@@ -626,7 +626,7 @@ pub fn ed_default_menu() -> Vec<EditorMenuItem> {
         EditorMenuItem { label: "/login", note: "sign in to a provider or add a custom one" },
         EditorMenuItem { label: "/logout", note: "remove saved provider credentials" },
         EditorMenuItem { label: "/settings", note: "change settings" },
-        EditorMenuItem { label: "/skills", note: "load or manage skills (.mini / .agents)" },
+        EditorMenuItem { label: "/skills", note: "load or manage skills (.bmini / .mini / .agents)" },
         EditorMenuItem { label: "/new", note: "start a new session" },
         EditorMenuItem { label: "/resume", note: "resume a saved session" },
         EditorMenuItem { label: "/name", note: "name the current session" },

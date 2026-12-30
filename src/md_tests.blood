@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 priv struct MdCase {
     input: str = "",

@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of Go pick_test.go plus extra coverage for the pure state machine and
 // the new Blood-facing options.

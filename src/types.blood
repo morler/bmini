@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Version constant for bmini (overridable for release builds).
 pub const VERSION: str = "v0.7.0"

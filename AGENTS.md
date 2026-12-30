@@ -1,6 +1,6 @@
 # bmini
 
-`bmini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.27`, Clang 16+, LLD). It is a fork of [arnavprabhu/mini](https://github.com/arnavprabhu/mini) and keeps its configuration paths and `MINI_*` environment variables for compatibility.
+`bmini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.27`, Clang 16+, LLD). It is a fork of [arnavprabhu/mini](https://github.com/arnavprabhu/mini) and reads older `mini` paths and `MINI_*` environment variables for compatibility.
 
 ## Commands
 
@@ -8,8 +8,8 @@
 blood pkg fetch          # fetch locked dependencies (http, regex, tls)
 blood check              # type + ownership + effect check
 blood lint               # static lints (use `blood lint --fix src/*.blood` for auto-fixes)
-blood test               # run all 346 unit and integration tests
-blood build -o bmini     # build native binary
+blood test               # run unit and integration tests
+blood build              # build native binary (bmini)
 ./bmini -version         # smoke-check binary
 ```
 
@@ -17,15 +17,15 @@ blood build -o bmini     # build native binary
 
 ## Layout
 
-- `package.blood` / `package.lock`: Blood package manifest (`entry: "mini.main"`, `src: "src"`) and locked dependency graph.
+- `package.blood` / `package.lock`: Blood package manifest (`entry: "bmini.main"`, `src: "src"`) and locked dependency graph.
 - `src/types.blood`: shared domain structs (`AppState`, `Config`, `Provider`, `Call`, `Usage`, `ToolDef`, `Skill`, `SessionMeta`, `UndoState`, `McpToolMeta`), `MiniError`, JSON DOM helpers, atomic `0600` file writes, and path/text helpers.
 - `src/config.blood`, `src/auth.blood`, `src/api.blood`: provider config, OAuth (ChatGPT Sub PKCE, SuperGrok device flow, ClinePass WorkOS reuse/refresh), and OpenAI Chat + Codex Responses SSE streaming.
 - `src/agent.blood`, `src/tools.blood`, `src/search.blood`, `src/mcp.blood`, `src/sys.blood`: agent loop, subagents, auto-compaction, built-in tools (`bash`, `read`, `write`, `edit`, `grep`, `glob`, `search`, `fetch`, `agent`, `code`), stdio MCP client, and native `std.sys.Tty` helpers.
 - `src/session.blood`, `src/skills.blood`, `src/undo.blood`, `src/attach.blood`, `src/update.blood`: session persistence/export, trusted dirs & skills, turn-based undo, `@path`/`@clipboard` attachments, and self-updater.
 - `src/md.blood`, `src/ui.blood`, `src/editor.blood`, `src/pick.blood`, `src/commands.blood`, `src/commands2.blood`, `src/tty.blood`, `src/main.blood`: streaming Markdown renderer, diff/footer UI, multiline line editor, filterable picker, slash commands, interactive TTY loop, and CLI entry point.
-- `src/*_tests.blood`: 18 Blood test suites (346 tests) covering all 22 source modules.
+- `src/*_tests.blood`: 18 Blood test suites.
 - `.github/workflows/ci.yml` / `.github/workflows/release.yml`: CI verification (tests + installer checks) and tag-triggered release builds on Linux (`amd64`, `arm64`) and macOS (`arm64`).
-- `install.sh` / `install.ps1`: installers supporting SHA-256 verified release binaries and `MINI_FROM_SOURCE=1` Blood builds.
+- `install.sh` / `install.ps1`: installers supporting SHA-256 verified release binaries and `BMINI_FROM_SOURCE=1` Blood builds.
 
 ## Releases
 

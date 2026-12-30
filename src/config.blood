@@ -1,17 +1,17 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Config file paths and parsing
 // ============================================================================
 
-// cfg_path is the config file path (~/.config/mini/config).
+// cfg_path is the new config file path (~/.config/bmini/config).
 pub fn cfg_path() -> str needs { std.sys.Env } {
-    path_join(path_join(path_join(home_dir(), ".config"), "mini"), "config")
+    bmini_config_path("config")
 }
 
-// cfg_key_path is the legacy opencode key file path (~/.config/mini/key).
+// cfg_key_path is the new opencode key file path (~/.config/bmini/key).
 pub fn cfg_key_path() -> str needs { std.sys.Env } {
-    path_join(path_join(path_join(home_dir(), ".config"), "mini"), "key")
+    bmini_config_path("key")
 }
 
 // cfg_header_name returns the name of a [section] header line, if it is one.
@@ -58,7 +58,7 @@ pub fn cfg_section_kv(line: str) -> Option<(str, str)> {
 // cfg_read_file parses the config file; a missing file is an empty config.
 pub fn cfg_read_file() -> CfgData needs { std.sys.Env, std.sys.Fs } {
     let d = CfgData {}
-    let raw: str = try { std.sys.Fs.read_text(cfg_path())? } catch {
+    let raw: str = try { std.sys.Fs.read_text(bmini_config_read_path("config"))? } catch {
         std.sys.IoError { .. } => return d,
         std.Malformed { .. } => return d,
     }
@@ -105,22 +105,32 @@ pub fn read_settings() -> Map<str, str> needs { std.sys.Env, std.sys.Fs } {
     cfg_read_file().settings
 }
 
+// cfg_settings_value looks a key up in parsed settings, preferring the
+// BMINI_ spelling over the legacy MINI_ spelling.
+priv fn cfg_settings_value(m: Map<str, str>, name: str) -> Option<str> {
+    let primary = bmini_setting_name(name)
+    if m.get_cloned(primary) is .Some(v) && !v.is_empty() {
+        return .Some(v)
+    }
+    let legacy = mini_setting_name(name)
+    if legacy != primary && m.get_cloned(legacy) is .Some(v) && !v.is_empty() {
+        return .Some(v)
+    }
+    .None
+}
+
 // setting looks a setting up in the environment, then the config file, then def.
 pub fn setting(mut app_settings: Option<Map<str, str>>, name: str, def: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    if std.sys.Env.var(name) is .Some(v) {
-        if !v.is_empty() {
-            return v
-        }
+    if bmini_env(name) is .Some(v) {
+        return v
     }
     if app_settings is .None {
         let d = cfg_read_file()
         app_settings = .Some(d.settings)
     }
     if app_settings is .Some(m) {
-        if m.get_cloned(name) is .Some(v) {
-            if !v.is_empty() {
-                return v
-            }
+        if cfg_settings_value(m, name) is .Some(v) {
+            return v
         }
     }
     def.clone()
@@ -135,7 +145,7 @@ pub fn setting_env_or_file(name: str, def: str) -> str needs { std.sys.Env, std.
 // cfg_read_lines reads the config file as lines without the final newline.
 pub fn cfg_read_lines() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { MiniError } {
     let content: str = try {
-        std.sys.Fs.read_text(cfg_path())?
+        std.sys.Fs.read_text(bmini_config_read_path("config"))?
     } catch {
         std.sys.IoError { kind, .. } => {
             if kind is .NotFound {
@@ -169,9 +179,10 @@ pub fn cfg_write_data(data: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.
     write_file_atomic_mode(cfg_path(), bytes.view_of(), 0o600)?
 }
 
-// cfg_key_file returns the trimmed contents of ~/.config/mini/key, or "".
+// cfg_key_file returns the trimmed contents of ~/.config/bmini/key (or the
+// legacy ~/.config/mini/key when no new file exists), or "".
 pub fn cfg_key_file() -> str needs { std.sys.Env, std.sys.Fs } {
-    let content: str = std.sys.Fs.read_text(cfg_key_path()) ?? ""
+    let content: str = std.sys.Fs.read_text(config_path_with_fallback(cfg_key_path(), "key")) ?? ""
     std.text.trim(content)
 }
 
@@ -344,7 +355,7 @@ pub fn provider_key_with(p: Provider, oauth_token: Option<AuthToken>) -> str nee
         return ""
     }
     if p.name == "opencode" || p.name == "custom" {
-        if std.sys.Env.var("MINI_API_KEY") is .Some(v) {
+        if bmini_env("MINI_API_KEY") is .Some(v) {
             if !v.is_empty() {
                 return v
             }
@@ -359,7 +370,7 @@ pub fn provider_key_with(p: Provider, oauth_token: Option<AuthToken>) -> str nee
                 }
             }
         }
-        if cfg_read_file().settings.get_cloned("MINI_API_KEY") is .Some(v) {
+        if cfg_settings_value(cfg_read_file().settings, "MINI_API_KEY") is .Some(v) {
             if !v.is_empty() {
                 return v
             }
@@ -415,7 +426,7 @@ pub fn prov_no_key_err(p: Provider) -> MiniError {
     }
     let name = p.key_env
     if name == "" {
-        name = "MINI_API_KEY"
+        name = "BMINI_API_KEY"
     }
     err_no_key("no API key for ${p.name}: run bmini and use /login, or set ${name}")
 }
@@ -426,6 +437,10 @@ pub fn prov_no_key_err(p: Provider) -> MiniError {
 
 // save_setting writes or updates a NAME=value line in the top part; empty removes it.
 pub fn save_setting(name: str, value: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
+    // Writes use the BMINI_ spelling and drop any legacy MINI_ line for
+    // the same setting, so an old key cannot resurrect after save/delete.
+    let write_name = bmini_setting_name(name)
+    let legacy_name = mini_setting_name(name)
     let lines = cfg_read_lines()?
     let end = lines.len()
     for i in 0..lines.len() {
@@ -438,9 +453,9 @@ pub fn save_setting(name: str, value: str) -> () needs { std.sys.Env, std.sys.Fs
     let written = false
     for i in 0..end {
         let line = lines[i].clone()
-        if cfg_top_kv(line) is .Some(kv) && kv.0 == name {
+        if cfg_top_kv(line) is .Some(kv) && (kv.0 == legacy_name || kv.0 == write_name) {
             if value != "" && !written {
-                new_top.push("${name}=${value}")
+                new_top.push("${write_name}=${value}")
                 written = true
             }
             continue
@@ -456,7 +471,7 @@ pub fn save_setting(name: str, value: str) -> () needs { std.sys.Env, std.sys.Fs
         for i in 0..pos {
             out_top.push(new_top[i].clone())
         }
-        out_top.push("${name}=${value}")
+        out_top.push("${write_name}=${value}")
         for i in pos..new_top.len() {
             out_top.push(new_top[i].clone())
         }
@@ -635,15 +650,11 @@ pub fn remove_provider_key(name: str) -> () needs { std.sys.Env, std.sys.Fs, std
 
 // cfg_get resolves one setting from env, then parsed file settings, then def.
 pub fn cfg_get(d: CfgData, name: str, def: str) -> str needs { std.sys.Env } {
-    if std.sys.Env.var(name) is .Some(v) {
-        if !v.is_empty() {
-            return v
-        }
+    if bmini_env(name) is .Some(v) {
+        return v
     }
-    if d.settings.get_cloned(name) is .Some(v) {
-        if !v.is_empty() {
-            return v
-        }
+    if cfg_settings_value(d.settings, name) is .Some(v) {
+        return v
     }
     def.clone()
 }
@@ -956,9 +967,19 @@ pub fn env_overrides() -> Vec<str> needs { std.sys.Env } {
     let out: Vec<str> = []
     let names: [str; 3] = ["MINI_MODEL", "MINI_PROVIDER", "MINI_BASE_URL"]
     for name in names {
-        if std.sys.Env.var(name) is .Some(v) {
+        let found = false
+        let new_name = bmini_setting_name(name)
+        if std.sys.Env.var(new_name) is .Some(v) {
             if !v.is_empty() {
-                out.push(name.clone())
+                out.push(new_name)
+                found = true
+            }
+        }
+        if !found {
+            if std.sys.Env.var(name) is .Some(v) {
+                if !v.is_empty() {
+                    out.push(name.clone())
+                }
             }
         }
     }

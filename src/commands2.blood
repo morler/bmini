@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of commands2.go: session commands and the /session report.
 
@@ -88,9 +88,11 @@ pub fn cmd_resume(
             label = info.id.clone()
         }
         let word = if info.messages == 1 { "message" } else { "messages" }
+        let legacy = session_legacy_note(info)
+        let suffix = if legacy.is_empty() { "" } else { " · $legacy" }
         items.push(PickItem {
             label,
-            note: "${cmd_age(info.updated, now_ns)} · ${info.messages} ${word}",
+            note: "${cmd_age(info.updated, now_ns)} · ${info.messages} ${word}${suffix}",
         })
     }
     let picked = cmd_pick(

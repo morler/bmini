@@ -1,15 +1,20 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
-// Directory trust store (~/.config/mini/trusted.json)
+// Directory trust store (~/.config/bmini/trusted.json, legacy ~/.config/mini)
 // ============================================================================
 
-// Path of the trusted directories store.
+// Path of the trusted directories store. Writes always go to the new
+// ~/.config/bmini/trusted.json; reads fall back to the legacy file only
+// when no new file exists, so old trust is never expanded into the new
+// store and untrusting writes a shadowing new file.
 pub fn trusted_dirs_path() -> str needs { std.sys.Env } {
-    let home = home_dir()
-    let p1 = path_join(home, ".config")
-    let p2 = path_join(p1, "mini")
-    path_join(p2, "trusted.json")
+    bmini_config_path("trusted.json")
+}
+
+// Read path for the trust store: new file when it exists, legacy otherwise.
+pub fn trusted_dirs_read_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    bmini_config_read_path("trusted.json")
 }
 
 // Resolve symlinks (when possible) and clean dir, matching Go's canonicalDir.
@@ -64,9 +69,10 @@ pub fn trust_root(cwd: str) -> str needs { std.sys.Fs } {
     canon
 }
 
-// Read trusted directory paths from ~/.config/mini/trusted.json.
+// Read trusted directory paths from ~/.config/bmini/trusted.json, falling
+// back to the legacy ~/.config/mini/trusted.json when no new file exists.
 pub fn load_trusted_dirs() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
-    let path = trusted_dirs_path()
+    let path = trusted_dirs_read_path()
     let raw = try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { .. } => return [],
         std.Malformed { .. } => return [],
@@ -103,7 +109,7 @@ pub fn is_subpath(base: str, target: str) -> bool needs { std.sys.Fs } {
 
 // Whether cwd (or its git root / an ancestor) is trusted.
 pub fn is_dir_trusted(cwd: str) -> bool needs { std.sys.Env, std.sys.Fs } {
-    if std.sys.Env.var("MINI_TRUST") is .Some(v) {
+    if bmini_env("MINI_TRUST") is .Some(v) {
         if v == "1" {
             return true
         }
@@ -134,7 +140,7 @@ priv fn is_project_trusted_session(cwd: str, checked: bool, trusted: bool) -> bo
     is_dir_trusted(cwd)
 }
 
-// Record cwd's trust root in ~/.config/mini/trusted.json.
+// Record cwd's trust root in ~/.config/bmini/trusted.json.
 pub fn trust_project(cwd: str) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     let root = trust_root(cwd)
     if root.is_empty() {
@@ -151,7 +157,9 @@ pub fn trust_project(cwd: str) needs { std.sys.Env, std.sys.Fs, std.sys.Random }
     save_trusted_dirs(next)?
 }
 
-// Remove cwd's trust root from ~/.config/mini/trusted.json.
+// Remove cwd's trust root from the trust store. Writes a new shadowing
+// ~/.config/bmini/trusted.json when the only record lives in the legacy
+// file, so an untrusted root never resurrects from the old store.
 pub fn untrust_project(cwd: str) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     let root = trust_root(cwd)
     if root.is_empty() {
@@ -401,30 +409,39 @@ priv fn sorted_skills(by_name: Map<str, Skill>) -> Vec<Skill> {
 }
 
 // Discover skills from global directories and, when include_project, project directories.
-// Closer project directories and .mini override .agents and global skills of the same name.
+// Closer project directories override .agents and global skills of the same
+// name; at each level .bmini wins over .mini, and ~/.config/bmini/skills
+// wins over ~/.config/mini/skills. Project directories are only read when
+// trusted, so the trust gate is unchanged.
 pub fn discover_skills(cwd: str, include_project: bool) -> Vec<Skill> needs { std.sys.Env, std.sys.Fs } {
     let home = home_dir()
     let by_name: Map<str, Skill> = Map.new()
     let d_agents = std.path.join(home, ".agents/skills")
     let d_mini = std.path.join(home, ".mini/skills")
+    let d_bmini = std.path.join(home, ".bmini/skills")
     let d_config = std.path.join(home, ".config/mini/skills")
+    let d_config_new = std.path.join(home, ".config/bmini/skills")
     add_skill_dir(mut by_name, d_agents, "~/.agents")
     add_skill_dir(mut by_name, d_mini, "~/.mini")
+    add_skill_dir(mut by_name, d_bmini, "~/.bmini")
     add_skill_dir(mut by_name, d_config, "~/.config/mini")
+    add_skill_dir(mut by_name, d_config_new, "~/.config/bmini")
 
     if include_project && !cwd.is_empty() {
         let dirs = project_walk_dirs(cwd)
         for d in dirs {
             let pa = std.path.join(d, ".agents/skills")
             let pm = std.path.join(d, ".mini/skills")
+            let pb = std.path.join(d, ".bmini/skills")
             add_skill_dir(mut by_name, pa, ".agents")
             add_skill_dir(mut by_name, pm, ".mini")
+            add_skill_dir(mut by_name, pb, ".bmini")
         }
     }
     sorted_skills(by_name)
 }
 
-// Skills present in project .mini/.agents directories for cwd.
+// Skills present in project .bmini/.mini/.agents directories for cwd.
 pub fn project_only_skills(cwd: str) -> Vec<Skill> needs { std.sys.Fs } {
     if cwd.is_empty() {
         return []
@@ -434,8 +451,10 @@ pub fn project_only_skills(cwd: str) -> Vec<Skill> needs { std.sys.Fs } {
     for d in dirs {
         let pa = std.path.join(d, ".agents/skills")
         let pm = std.path.join(d, ".mini/skills")
+        let pb = std.path.join(d, ".bmini/skills")
         add_skill_dir(mut by_name, pa, ".agents")
         add_skill_dir(mut by_name, pm, ".mini")
+        add_skill_dir(mut by_name, pb, ".bmini")
     }
     sorted_skills(by_name)
 }

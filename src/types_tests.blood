@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 test "json helpers roundtrip" {
     let obj = j_obj([("name", j_str("mini")), ("steps", j_int(42)), ("ok", j_bool(true))])

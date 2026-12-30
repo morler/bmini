@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 priv fn write_test_file(path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let parent = path_dir(path)
@@ -48,9 +48,10 @@ test "discover skills precedence and trust" {
         write_test_file(std.path.join(home, ".agents/skills/shared/SKILL.md"), "---\nname: shared\ndescription: global agents\n---\nglobal body\n")?
         write_test_file(std.path.join(home, ".mini/skills/global-only.md"), "---\ndescription: global mini\n---\nbody\n")?
 
-        // Project skills (.agents and .mini).
+        // Project skills (.agents, .mini, and .bmini; .bmini wins at same level).
         write_test_file(std.path.join(proj, ".agents/skills/shared/SKILL.md"), "---\nname: shared\ndescription: project agents\n---\nproj agents\n")?
         write_test_file(std.path.join(proj, ".mini/skills/shared/SKILL.md"), "---\nname: shared\ndescription: project mini\n---\nproj mini\n")?
+        write_test_file(std.path.join(proj, ".bmini/skills/shared/SKILL.md"), "---\nname: shared\ndescription: project bmini\n---\nproj bmini\n")?
         write_test_file(std.path.join(sub, ".agents/skills/sub-skill/SKILL.md"), "---\ndescription: nested skill\n---\nnested\n")?
 
         // Untrusted: only global skills are returned.
@@ -63,7 +64,7 @@ test "discover skills precedence and trust" {
         assert untrusted[1].desc == "global agents"
         assert untrusted[1].source == "~/.agents"
 
-        // Trusted: project skills included; .mini overrides .agents and global.
+        // Trusted: project skills included; .bmini overrides .mini/.agents and global.
         let trusted = discover_skills(sub, true)
         assert trusted.len() == 3
         let by_name: Map<str, Skill> = Map.new()
@@ -71,8 +72,8 @@ test "discover skills precedence and trust" {
             by_name.insert(sk.name.clone(), sk)
         }
         let shared = by_name.get("shared")?
-        assert shared.desc == "project mini"
-        assert shared.source == ".mini"
+        assert shared.desc == "project bmini"
+        assert shared.source == ".bmini"
         let nested = by_name.get("sub-skill")?
         assert nested.desc == "nested skill"
         assert nested.source == ".agents"
@@ -87,11 +88,17 @@ test "discover skills precedence and trust" {
         assert is_project_trusted(sub)
         assert !is_dir_trusted(home)
 
-        // MINI_TRUST=1 forces trust without the store.
+        // BMINI_TRUST=1 (and legacy MINI_TRUST=1) forces trust without the store.
+        std.sys.Env.Test.set("BMINI_TRUST", "1")
+        assert is_dir_trusted(home)
+        std.sys.Env.Test.unset("BMINI_TRUST")
         std.sys.Env.Test.set("MINI_TRUST", "1")
         assert is_dir_trusted(home)
         std.sys.Env.Test.unset("MINI_TRUST")
         assert !is_dir_trusted(home)
+        // Trust writes go to the new store, which shadows a legacy file.
+        let new_path = trusted_dirs_path()
+        assert new_path.contains("/.config/bmini/trusted.json")
 
         // Session override wins over the store.
         assert !is_project_trusted_session(home, true, false)
@@ -146,6 +153,38 @@ test "trust store save load untrust and invalid json" {
         // Untrusting an absent directory is a no-op.
         untrust_project(p1)?
         assert load_trusted_dirs().is_empty()
+    }
+}
+
+test "trust store legacy fallback and untrust shadowing" {
+    provide { std.sys.Env.Test, std.sys.SystemFs, std.sys.Random.Live } {
+        let root: std.r#test.TempDir = std.r#test.TempDir.with_prefix("mini-trust-legacy")?
+        defer { std.r#test.TempDir.close_quiet(move root) }
+        let base = std.r#test.TempDir.path(root)
+        let home = std.path.join(base, "home")
+        let proj = std.path.join(base, "project")
+        std.sys.Env.Test.set("HOME", home)
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.make_dir_all(proj)?
+        // Only a legacy trust file exists: it is read, and writes go new.
+        let legacy_path = std.path.join(home, ".config/mini/trusted.json")
+        write_test_file(legacy_path, "[\"$proj\"]\n")?
+        assert load_trusted_dirs() == [proj.clone()]
+        assert is_dir_trusted(proj)
+        assert trusted_dirs_read_path() == legacy_path
+        trust_project(proj)?
+        // Trusting an already-trusted root is a no-op and keeps the legacy file.
+        assert trusted_dirs_read_path() == legacy_path
+        untrust_project(proj)?
+        assert !is_dir_trusted(proj)
+        assert load_trusted_dirs().is_empty()
+        // Untrust wrote a shadowing new file; the legacy file is untouched.
+        assert trusted_dirs_read_path() == trusted_dirs_path()
+        assert std.sys.Fs.read_text(legacy_path)?.contains(proj)
+        // New trust can be added without resurrecting the legacy entry.
+        trust_project(proj)?
+        assert is_dir_trusted(proj)
+        assert load_trusted_dirs() == [proj]
     }
 }
 

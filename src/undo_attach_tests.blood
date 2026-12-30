@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Test helpers
@@ -319,7 +319,7 @@ test "user message without mentions stays plain text" {
 
 test "user message expands text file and directory attachments" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-text-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-text-")?
         defer td.close_quiet()
         let hello = td.join("hello.txt")?
         std.sys.Fs.write(hello.clone(), std.bytes.of_str("line1\nline2\n"))?
@@ -342,7 +342,7 @@ test "user message expands text file and directory attachments" {
 
 test "user message handles quoted paths, punctuation, missing and binary files" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-misc-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-misc-")?
         defer td.close_quiet()
         let spaced = td.join("my file.txt")?
         std.sys.Fs.write(spaced.clone(), std.bytes.of_str("quoted content"))?
@@ -377,7 +377,7 @@ test "user message handles quoted paths, punctuation, missing and binary files" 
 
 test "user message attaches images as multimodal content" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-img-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-img-")?
         defer td.close_quiet()
         let png_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4eu8, 0x47u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 0u8]
         let jpg_bytes: Vec<u8> = [0xffu8, 0xd8u8, 0xffu8, 0xe0u8, 1u8, 2u8, 3u8]
@@ -436,7 +436,7 @@ test "user message attaches images as multimodal content" {
 
 test "user message expands tilde mentions using HOME" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-tilde-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-tilde-")?
         defer td.close_quiet()
         let home = td.path()
         std.sys.Env.Test.set("HOME", home.clone())
@@ -458,7 +458,7 @@ test "user message expands tilde mentions using HOME" {
 
 test "user message clips large text attachments in the middle" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-clip-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-clip-")?
         defer td.close_quiet()
         let big = td.join("big.txt")?
         let bytes = std.bytes.Bytes.with_capacity(30100)
@@ -476,7 +476,7 @@ test "user message clips large text attachments in the middle" {
 
 test "user message truncates directory listings after 200 entries" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-dir-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-dir-")?
         defer td.close_quiet()
         let entries = td.join("many")?
         std.sys.Fs.make_dir_all(entries.clone())?
@@ -496,7 +496,7 @@ test "user message truncates directory listings after 200 entries" {
 
 test "user message skips clipboard mention when no clipboard tool exists" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
-        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-noclip-")?
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-noclip-")?
         defer td.close_quiet()
         let empty_bin = td.join("bin")?
         std.sys.Fs.make_dir_all(empty_bin.clone())?
@@ -511,7 +511,7 @@ test "user message skips clipboard mention when no clipboard tool exists" {
 test "user message captures clipboard image from fake wl-paste" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.SystemProcess } {
         if std.os.target() is .Linux {
-            let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "mini-attach-clipcmd-")?
+            let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-clipcmd-")?
             defer td.close_quiet()
             let bin_dir = td.join("bin")?
             std.sys.Fs.make_dir_all(bin_dir.clone())?

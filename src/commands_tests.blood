@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of commands_test.go and commands2_test.go.
 
@@ -180,8 +180,8 @@ test "slash model id completion and picker" {
         assert app.cfg.provider == "openrouter"
         assert app.cfg.model == "deepseek/deepseek-chat"
         let conf = cmd_t_read_config()?
-        assert conf.contains("MINI_PROVIDER=openrouter")
-        assert conf.contains("MINI_MODEL=deepseek/deepseek-chat")
+        assert conf.contains("BMINI_PROVIDER=openrouter")
+        assert conf.contains("BMINI_MODEL=deepseek/deepseek-chat")
     }
 }
 
@@ -218,7 +218,7 @@ test "thinking command levels and picker" {
         assert out is .Handled
         assert std.sys.Stdio.Capture.stderr_text()?.contains("thinking: low")
         assert app.cfg.effort == "low"
-        assert cmd_t_read_config()?.contains("MINI_EFFORT=low")
+        assert cmd_t_read_config()?.contains("BMINI_EFFORT=low")
 
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/thinking bogus")
@@ -347,7 +347,7 @@ test "model command clamps level and warns about env override" {
         assert err.contains("next start")
         assert app.cfg.model == "m2" && app.cfg.effort == "medium"
         let conf = cmd_t_read_config()?
-        assert conf.contains("MINI_MODEL=m2") && conf.contains("MINI_EFFORT=medium")
+        assert conf.contains("BMINI_MODEL=m2") && conf.contains("BMINI_EFFORT=medium")
     }
 }
 
@@ -386,7 +386,7 @@ test "model picker switches providers and logs in" {
         assert out1.contains("openrouter/")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("model: opencode/m2")
         assert app.cfg.model == "m2"
-        assert cmd_t_read_config()?.contains("MINI_MODEL=m2")
+        assert cmd_t_read_config()?.contains("BMINI_MODEL=m2")
 
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
@@ -400,7 +400,7 @@ test "model picker switches providers and logs in" {
         assert app.cfg.key == "okey"
         assert app.cfg.base_url == "http://two.test"
         let conf = cmd_t_read_config()?
-        assert conf.contains("MINI_PROVIDER=openrouter") && conf.contains("key=okey")
+        assert conf.contains("BMINI_PROVIDER=openrouter") && conf.contains("key=okey")
     }
 }
 
@@ -721,7 +721,7 @@ test "logout current key file and env fallback" {
     } {
         std.sys.Env.Test.set("HOME", "/home/u")
         cmd_t_write_config("[opencode]\nurl=http://one.test\nkey=stored\n")?
-        let key_path = path_join(home_dir(), ".config/mini/key")
+        let key_path = path_join(home_dir(), ".config/bmini/key")
         std.sys.Fs.make_dir_all(path_dir(key_path.clone()))?
         std.sys.Fs.write(key_path.clone(), std.bytes.of_str("file-key\n"))?
         let app = AppState {
@@ -739,7 +739,7 @@ test "logout current key file and env fallback" {
         let _ = cmd_exec(mut app, mut sess, mut history, "/logout")
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("logged out of opencode")
-        assert err.contains("still comes from the environment or ~/.config/mini/key")
+        assert err.contains("still comes from the environment or ~/.config/bmini/key")
         assert app.cfg.key == "file-key"
         assert std.sys.Fs.read_text(key_path)? == "file-key\n"
         assert !cmd_t_read_config()?.contains("key=stored")
@@ -971,19 +971,19 @@ test "hotkeys help code reasoning and quit" {
         let _ = cmd_exec(mut app, mut sess, mut history, "/reasoning")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("reasoning on")
         assert app.ui.show_reasoning
-        assert cmd_t_read_config()?.contains("MINI_THINK=1")
+        assert cmd_t_read_config()?.contains("BMINI_THINK=1")
 
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/reasoning off")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("reasoning off")
         assert !app.ui.show_reasoning
-        assert cmd_t_read_config()?.contains("MINI_THINK=0")
+        assert cmd_t_read_config()?.contains("BMINI_THINK=0")
 
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/show-thinking on")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("reasoning on")
         assert app.ui.show_reasoning
-        assert cmd_t_read_config()?.contains("MINI_THINK=1")
+        assert cmd_t_read_config()?.contains("BMINI_THINK=1")
 
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/reasoning bogus")

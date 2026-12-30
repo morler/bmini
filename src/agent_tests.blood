@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Test helpers
@@ -389,7 +389,7 @@ test "TestStepLimitAndContextLimit" {
 test "TestInstructionPaths" {
     let env = agent_t_env("/home/u")?
     provide { std.sys.MemFs, std.sys.Env.Fixed(move env) } {
-        agent_t_write("/home/u/.config/mini/AGENTS.md", "user")?
+        agent_t_write("/home/u/.config/bmini/AGENTS.md", "user")?
         std.sys.Fs.make_dir_all("/root/.git")?
         std.sys.Fs.make_dir_all("/root/a/b")?
         agent_t_write("/root/AGENTS.md", "root")?
@@ -398,7 +398,7 @@ test "TestInstructionPaths" {
         agent_t_write("/root/a/b/AGENTS.md", "cwd agents")?
         agent_t_write("/root/a/b/CLAUDE.md", "cwd claude")?
         let want = [
-            "/home/u/.config/mini/AGENTS.md",
+            "/home/u/.config/bmini/AGENTS.md",
             "/root/AGENTS.md",
             "/root/a/AGENTS.md",
             "/root/a/b/AGENTS.md",
@@ -411,7 +411,7 @@ test "TestInstructionPaths" {
         // Untrusted only sees the user's own AGENTS.md.
         let untrusted = instruction_paths("/root/a/b", false)
         assert untrusted.len() == 1u64
-        assert untrusted[0] == "/home/u/.config/mini/AGENTS.md"
+        assert untrusted[0] == "/home/u/.config/bmini/AGENTS.md"
     }
 }
 
@@ -458,12 +458,12 @@ test "TestSystemPromptCachedAndReset" {
         std.sys.Process.Test,
         std.sys.Clock.Test,
     } {
-        agent_t_write("/home/empty/.config/mini/AGENTS.md", "global rule")?
+        agent_t_write("/home/empty/.config/bmini/AGENTS.md", "global rule")?
         let app = AppState {}
         reset_system_prompt(mut app)
         let first = system_prompt(mut app)
         assert first.contains("Working directory: ")
-        assert first.contains("Instructions from /home/empty/.config/mini/AGENTS.md:\nglobal rule\n")
+        assert first.contains("Instructions from /home/empty/.config/bmini/AGENTS.md:\nglobal rule\n")
         assert !first.contains("Codemode:")
         assert app.system_prompt_cache is .Some(_)
         app.code_mode = true
@@ -479,7 +479,7 @@ test "TestSystemPromptCachedAndReset" {
 
 test "TestGitBranchNoRepo" {
     provide { std.sys.Host } {
-        let td = std.r#test.TempDir.with_prefix("mini-agent-git")?
+        let td = std.r#test.TempDir.with_prefix("bmini-agent-git")?
         defer { std.r#test.TempDir.close_quiet(move td) }
         assert git_branch(td.path()) == ""
     }
@@ -506,7 +506,7 @@ test "TestSaveCut" {
         let j = rest.find("]…")?
         let path = rest[0..j].clone()
         assert path_dir(path.clone()) == "/tmp/save-cut"
-        assert path_base(path.clone()).starts_with("mini-")
+        assert path_base(path.clone()).starts_with("bmini-")
         assert path_base(path.clone()).ends_with(".txt")
         assert std.sys.Fs.read_text(path)? == long
         let clipped = save_cut(long, 20u64)
@@ -999,7 +999,7 @@ test "TestRunAgent401RefreshesOnce" {
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
     } {
-        std.sys.Fs.make_dir_all("/home/agent/.config/mini")?
+        std.sys.Fs.make_dir_all("/home/agent/.config/bmini")?
         oauth_save_token("supergrok", OAuthToken {
             access_token: "old-tok",
             refresh_token: "old-ref",

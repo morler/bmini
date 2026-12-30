@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of Go pick.go: an interactive, filterable terminal picker plus the
 // read-secret prompt and the slash-menu helpers that live in the same file.

@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // System prompt builder (port of agent.go)
@@ -85,7 +85,7 @@ pub fn instruction_file(dir: str) -> Option<str> needs { std.sys.Fs } {
 // user's own AGENTS.md, then one per directory from the git root down to cwd when trusted.
 pub fn instruction_paths(cwd: str, trusted: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let paths: Vec<str> = []
-    let up = path_join(path_join(path_join(home_dir(), ".config"), "mini"), "AGENTS.md")
+    let up = bmini_config_read_path("AGENTS.md")
     if agent_is_file(up) {
         paths.push(up)
     }
@@ -294,7 +294,7 @@ pub fn save_cut(s: str, max: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sy
         return s.clone()
     }
     let dir = agent_temp_dir()
-    let path = path_join(dir, "mini-${random_hex(8u64)}.txt")
+    let path = path_join(dir, "bmini-${random_hex(8u64)}.txt")
     let write_ok: bool = try {
         std.sys.Fs.write(path.clone(), std.bytes.of_str(s))?
         true
@@ -379,7 +379,7 @@ pub fn read_only_batch(calls: Vec<Call>, mcp_tools: Vec<McpToolMeta>) -> bool {
     true
 }
 
-// step_limit is the maximum number of model responses in one run (MINI_STEPS).
+// step_limit is the maximum number of model responses in one run (BMINI_STEPS, legacy MINI_STEPS).
 pub fn step_limit() -> u64 needs { std.sys.Env, std.sys.Fs } {
     let cache: Option<Map<str, str>> = Option.None
     let raw = setting(mut cache, "MINI_STEPS", "200")
@@ -395,7 +395,7 @@ pub fn step_limit() -> u64 needs { std.sys.Env, std.sys.Fs } {
     }
 }
 
-// context_limit is the context size above which the history is compacted (MINI_CONTEXT).
+// context_limit is the context size above which the history is compacted (BMINI_CONTEXT, legacy MINI_CONTEXT).
 pub fn context_limit() -> i64 needs { std.sys.Env, std.sys.Fs } {
     let cache: Option<Map<str, str>> = Option.None
     let raw = setting(mut cache, "MINI_CONTEXT", "200000")

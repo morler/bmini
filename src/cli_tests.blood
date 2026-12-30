@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of main_test.go, cli_test.go and features_test.go CLI coverage.
 
@@ -476,7 +476,7 @@ test "run_cli openrouter list models without key" {
         std.sys.Tty.Live,
         std.tasks.Tasks.Deterministic,
     } {
-        cli_t_write("/home/u/.config/mini/config", "[openrouter]\nurl=http://models.test\n")?
+        cli_t_write("/home/u/.config/bmini/config", "[openrouter]\nurl=http://models.test\n")?
         http.ClientStubCtrl.on_get(
             "/models",
             200u16,
@@ -530,7 +530,7 @@ test "run_cli provider model one-shot" {
         std.sys.Tty.Live,
         std.tasks.Tasks.Deterministic,
     } {
-        cli_t_write("/home/u/.config/mini/config", "[demo]\nurl=http://test.local\nmodel=initial\n")?
+        cli_t_write("/home/u/.config/bmini/config", "[demo]\nurl=http://test.local\nmodel=initial\n")?
         http.ClientStubCtrl.on_post("/chat/completions", 200u16, cli_t_sse_text("ok"))
         let code = run_cli(["-provider", "demo", "-m", "demo/chosen-model", "-p", "hi"])
         assert code == 0u8
@@ -561,7 +561,7 @@ test "run_cli piped stdin prompt" {
         std.sys.Tty.Live,
         std.tasks.Tasks.Deterministic,
     } {
-        cli_t_write("/home/u/.config/mini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
+        cli_t_write("/home/u/.config/bmini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
         http.ClientStubCtrl.on_post("/chat/completions", 200u16, cli_t_sse_text("piped ok"))
         std.sys.Stdio.Capture.set_tty(false)
         std.sys.Stdio.Capture.feed_text("from stdin")
@@ -645,7 +645,7 @@ test "run_cli continue session" {
         ]
         save_session(mut sess, history)
 
-        cli_t_write("/home/u/.config/mini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
+        cli_t_write("/home/u/.config/bmini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
         http.ClientStubCtrl.on_post("/chat/completions", 200u16, cli_t_sse_text("continued"))
         let code = run_cli(["-c", "-provider", "demo", "-m", "demo/chosen-model", "-p", "new question"])
         assert code == 0u8

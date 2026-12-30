@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // LLM API client port of api.go
@@ -662,7 +662,7 @@ pub fn model_levels(cfg: Config, cache: Map<str, Vec<ModelInfo>>) -> Vec<str> {
 }
 
 priv fn api_env_value(name: str) -> Option<str> needs { std.sys.Env } {
-    std.sys.Env.var(name)
+    bmini_env(name)
 }
 
 priv fn api_read_all_body(mut body: http.BodyHandle, max_bytes: u64) -> Vec<u8> needs { http.Client } fails { MiniError } {
@@ -1291,14 +1291,14 @@ pub fn apply_provider_headers(
     if !key.is_empty() {
         r = api_req_header(move r, "Authorization", "Bearer $key")?
     }
-    r = api_req_header(move r, "User-Agent", "mini/$VERSION")?
+    r = api_req_header(move r, "User-Agent", "bmini/$VERSION")?
     if cfg.provider == "opencode" {
-        r = api_req_header(move r, "X-Title", "mini")?
+        r = api_req_header(move r, "X-Title", "bmini")?
         if !cfg.session.is_empty() {
             r = api_req_header(move r, "x-opencode-session", cfg.session)?
         }
     } else if cfg.provider == "clinepass" {
-        r = api_req_header(move r, "X-Title", "mini")?
+        r = api_req_header(move r, "X-Title", "bmini")?
         r = api_req_header(move r, "X-Response-Format", "openai")?
     } else if cfg.provider == "codex" {
         if !account_id.is_empty() {
@@ -1320,10 +1320,10 @@ pub fn apply_provider_headers(
         r = api_req_header(move r, "x-grok-client-version", ver)?
         r = api_req_header(move r, "User-Agent", "xai-grok-cli")?
     } else if cfg.provider == "openrouter" {
-        r = api_req_header(move r, "X-Title", "mini")?
-        r = api_req_header(move r, "HTTP-Referer", "https://github.com/arnavprabhu/mini")?
+        r = api_req_header(move r, "X-Title", "bmini")?
+        r = api_req_header(move r, "HTTP-Referer", "https://github.com/morler/bmini")?
     } else {
-        r = api_req_header(move r, "X-Title", "mini")?
+        r = api_req_header(move r, "X-Title", "bmini")?
     }
     r
 }

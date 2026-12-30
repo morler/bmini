@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of tty_test.go plus deterministic interactive-loop coverage.
 

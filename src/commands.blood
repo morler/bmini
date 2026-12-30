@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of commands.go: interactive slash commands, their metadata and shared
 // helpers for argument completion, pickers and read-secret prompts.
@@ -91,7 +91,7 @@ pub fn cmd_defs() -> Vec<CmdDef> {
         cmd_def_named("/login", "sign in to a provider or add a custom one", []),
         cmd_def_named("/logout", "remove saved provider credentials", []),
         cmd_def_named("/settings", "change settings", []),
-        cmd_def_named("/skills", "load or manage skills (.mini / .agents)", []),
+        cmd_def_named("/skills", "load or manage skills (.bmini / .mini / .agents)", []),
         cmd_def_named("/new", "start a new session", ["/clear"]),
         cmd_def_named("/resume", "resume a saved session", []),
         cmd_def_named("/name", "name the current session", []),
@@ -467,7 +467,7 @@ priv fn cmd_reasoning(mut app: AppState, arg: str) needs { std.sys.Env, std.sys.
     let val = if app.ui.show_reasoning { "1" } else { "0" }
     let state = if app.ui.show_reasoning { "on" } else { "off" }
     let save_res: Result<(), MiniError> = try {
-        save_setting("MINI_THINK", val)?
+        save_setting("BMINI_THINK", val)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1250,7 +1250,7 @@ priv fn cmd_logout_name(mut app: AppState, name: str) -> () needs {
                 return
             }
         }
-        cmd_print_err("key for ${name} still comes from the environment or ~/.config/mini/key")
+        cmd_print_err("key for ${name} still comes from the environment or ~/.config/bmini/key")
     }
 }
 
@@ -1378,9 +1378,9 @@ pub fn cmd_check_trust(mut app: AppState, mut input: CmdInput) -> bool needs {
     }
     let root = trust_root(cwd.clone())
     cmd_print_err("Do you trust the files in this folder?\n  ${root}")
-    cmd_print_err(ansi_dim("bmini will load project instructions and skills from .mini and .agents here."))
+    cmd_print_err(ansi_dim("bmini will load project instructions and skills from .bmini, .mini and .agents here."))
     let items: Vec<PickItem> = [
-        PickItem { label: "Yes, trust this folder", note: "remember and load .mini and .agents skills" },
+        PickItem { label: "Yes, trust this folder", note: "remember and load .bmini, .mini and .agents skills" },
         PickItem { label: "No, skip project files", note: "use global skills only for this session" },
         PickItem { label: "No, exit", note: "quit bmini" },
     ]
@@ -1469,7 +1469,7 @@ priv fn cmd_skills(
     if rest == "list" {
         let skills = discover_skills(cwd.clone(), is_project_trusted(cwd.clone()))
         if skills.is_empty() {
-            cmd_print_err("no skills found in .mini/skills, .agents/skills, or ~/.config/mini/skills")
+            cmd_print_err("no skills found in .bmini/skills, .mini/skills, .agents/skills, or ~/.config/bmini/skills")
         } else {
             for sk in skills {
                 let tag = sk.source.clone()
@@ -1486,7 +1486,7 @@ priv fn cmd_skills(
         if !is_project_trusted(cwd.clone()) {
             let proj = project_only_skills(cwd.clone())
             if !proj.is_empty() {
-                cmd_print_err("note: ${proj.len()} project skills in .mini/.agents skipped (folder not trusted; run /skills trust)")
+                cmd_print_err("note: ${proj.len()} project skills in .bmini/.mini/.agents skipped (folder not trusted; run /skills trust)")
             }
         }
         return CmdOutcome.Handled
@@ -1565,7 +1565,7 @@ priv fn cmd_skills(
             []
         }
         if skills.is_empty() && untrusted_proj.is_empty() {
-            cmd_print_err("no skills found in .mini/skills, .agents/skills, or ~/.config/mini/skills")
+            cmd_print_err("no skills found in .bmini/skills, .mini/skills, .agents/skills, or ~/.config/bmini/skills")
             return CmdOutcome.Handled
         }
         let items: Vec<PickItem> = []
@@ -1573,7 +1573,7 @@ priv fn cmd_skills(
         if has_trust_row {
             items.push(PickItem {
                 label: "trust this folder",
-                note: "load ${untrusted_proj.len()} project skills from .mini / .agents",
+                note: "load ${untrusted_proj.len()} project skills from .bmini / .mini / .agents",
             })
         }
         for sk in skills.clone() {

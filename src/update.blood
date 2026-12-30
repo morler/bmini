@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Self-updater (port of update.go)
@@ -133,22 +133,31 @@ priv fn trim_trailing_slashes(s: str) -> str {
     if n == s.len() { s.clone() } else { update_owned_slice(s, 0u64, n) }
 }
 
-/// Returns the base release URL, honoring MINI_DOWNLOAD_URL.
+/// Returns the base release URL, honoring BMINI_DOWNLOAD_URL (MINI_ fallback).
 pub fn update_base_download_url() -> str needs { std.sys.Env } {
     update_base_download_url_with(UpdateConfig.default())
 }
 
 pub fn update_base_download_url_with(cfg: UpdateConfig) -> str needs { std.sys.Env } {
     let u = if cfg.download_url.is_empty() { UPDATE_DOWNLOAD_URL.clone() } else { cfg.download_url.clone() }
-    if std.sys.Env.var("MINI_DOWNLOAD_URL") is .Some(env) {
+    if bmini_env("MINI_DOWNLOAD_URL") is .Some(env) {
         let trimmed = env.trim()
         if !trimmed.is_empty() { u = trimmed }
     }
     trim_trailing_slashes(u)
 }
 
-/// Returns ~/.local/share/mini/update-check.json.
+/// Returns ~/.local/share/bmini/update-check.json (writes go here).
 pub fn update_cache_path() -> str needs { std.sys.Env } {
+    let home = home_dir()
+    let p1 = path_join(home, ".local")
+    let p2 = path_join(p1, "share")
+    let p3 = path_join(p2, "bmini")
+    path_join(p3, "update-check.json")
+}
+
+/// Legacy cache path (~/.local/share/mini/update-check.json), read-only fallback.
+pub fn update_legacy_cache_path() -> str needs { std.sys.Env } {
     let home = home_dir()
     let p1 = path_join(home, ".local")
     let p2 = path_join(p1, "share")
@@ -170,11 +179,18 @@ pub fn update_read_cache() -> UpdateCache needs { std.sys.Fs, std.sys.Env } {
 }
 
 pub fn update_read_cache_at(cfg: UpdateConfig) -> UpdateCache needs { std.sys.Fs, std.sys.Env } {
+    // New cache wins; only when it is missing, fall back to the legacy
+    // ~/.local/share/mini/update-check.json. Writes always use the new path.
     let path = cfg_cache_path(cfg)
     let text: str = try {
         std.sys.Fs.read_text(path)?
     } catch {
-        std.sys.IoError { .. } => return UpdateCache {},
+        std.sys.IoError { kind, .. } => {
+            if !cfg.cache_path.is_empty() || !(kind is .NotFound) {
+                return UpdateCache {}
+            }
+            std.sys.Fs.read_text(update_legacy_cache_path()) ?? return UpdateCache {}
+        },
         std.Malformed { .. } => return UpdateCache {},
     }
     let val: std.json.Value = try {
@@ -189,10 +205,6 @@ pub fn update_read_cache_at(cfg: UpdateConfig) -> UpdateCache needs { std.sys.Fs
 }
 
 /// Writes the update check cache atomically.
-pub fn update_write_cache(c: UpdateCache) -> () needs { std.sys.Fs, std.sys.Random, std.sys.Env } fails { MiniError } {
-    update_write_cache_at(UpdateConfig.default(), c)?
-}
-
 pub fn update_write_cache_at(cfg: UpdateConfig, c: UpdateCache) -> () needs { std.sys.Fs, std.sys.Random, std.sys.Env } fails { MiniError } {
     let path = cfg_cache_path(cfg)
     let val = j_obj([
@@ -285,7 +297,7 @@ pub fn download_url_bytes_timeout(raw_url: str, max_bytes: u64, timeout_ms: u64)
 /// Atomically replaces targetPath with data, leaving it executable on Unix.
 pub fn replace_executable(target_path: str, data: [u8]) -> () needs { std.sys.Fs, std.sys.Random } fails { MiniError } {
     let dir = path_dir(target_path)
-    let tmp = path_join(dir, ".mini-update-${random_hex(8u64)}.tmp")
+    let tmp = path_join(dir, ".bmini-update-${random_hex(8u64)}.tmp")
     let os_tmp = std.path.OsPath.from_str(tmp)
     let fd = try {
         std.sys.Fs.open_mode_os(os_tmp, std.sys.OpenHow.CreateNew, 0o755u32)?
@@ -380,7 +392,7 @@ pub fn run_update(
     let arg_version = target_version.trim()
     let explicit = if !arg_version.is_empty() {
         arg_version
-    } else if std.sys.Env.var("MINI_VERSION") is .Some(v) {
+    } else if bmini_env("MINI_VERSION") is .Some(v) {
         v.trim()
     } else {
         ""
@@ -437,7 +449,7 @@ pub fn update_notice(cur_version: str) -> str needs { http.Client, std.sys.Clock
 
 pub fn update_notice_with(cfg: UpdateConfig, cur_version: str) -> str needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Env } {
     if cur_version.is_empty() || cur_version == "dev" { return "" }
-    if std.sys.Env.var("MINI_NO_UPDATE_CHECK") is .Some(v) && v == "1" { return "" }
+    if bmini_env("MINI_NO_UPDATE_CHECK") is .Some(v) && v == "1" { return "" }
     let UpdateCache { latest: cache_latest, checked_at } = update_read_cache_at(cfg)
     let now = cfg_now_unix(cfg)
     let fresh = checked_at > 0i64 && now - checked_at < cfg.check_ttl_secs

@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // OAuth endpoints and client identifiers. Kept in a value type so tests and callers
 // can point the flows at mock servers without module globals.
@@ -89,15 +89,21 @@ priv fn provider_uses_oauth_key(p: Provider, cfg: Config) -> bool {
 }
 
 // ============================================================================
-// Token store (~/.config/mini/auth.json)
+// Token store (~/.config/bmini/auth.json). Reads fall back to the legacy
+// ~/.config/mini/auth.json only when no new file exists; an existing (even
+// empty) new file shadows the legacy store so deleted tokens stay deleted.
 // ============================================================================
 
 pub fn auth_path() -> str needs { std.sys.Env } {
-    path_join(path_join(path_join(home_dir(), ".config"), "mini"), "auth.json")
+    bmini_config_path("auth.json")
+}
+
+priv fn auth_read_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    bmini_config_read_path("auth.json")
 }
 
 pub fn oauth_read_all() -> Map<str, OAuthToken> needs { std.sys.Env, std.sys.Fs } {
-    let path = auth_path()
+    let path = auth_read_path()
     let bytes: Option<Vec<u8>> = try {
         Option.Some(std.sys.Fs.read(path)?)
     } catch {
@@ -566,7 +572,7 @@ priv fn http_post_form(endpoint: str, form: str) -> (u16, str) needs { http.Clie
         headers: [
             ("Content-Type", "application/x-www-form-urlencoded"),
             ("Accept", "application/json"),
-            ("User-Agent", "mini/${VERSION}"),
+            ("User-Agent", "bmini/${VERSION}"),
         ],
     }
     let resp: http.ClientResponse = try {
@@ -585,7 +591,7 @@ priv fn http_post_json(endpoint: str, payload: str) -> (u16, str) needs { http.C
         headers: [
             ("Content-Type", "application/json"),
             ("Accept", "application/json"),
-            ("User-Agent", "mini/${VERSION}"),
+            ("User-Agent", "bmini/${VERSION}"),
         ],
     }
     let resp: http.ClientResponse = try {
@@ -740,7 +746,7 @@ priv fn prov_no_key_msg(p: Provider) -> str {
     } else {
         let name = p.key_env.clone()
         if name.is_empty() {
-            name = "MINI_API_KEY"
+            name = "BMINI_API_KEY"
         }
         "no key for ${p.name}: run bmini and use /login, or set ${name}"
     }

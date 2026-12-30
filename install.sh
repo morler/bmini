@@ -1,15 +1,17 @@
 #!/bin/sh
 # Install bmini on macOS and Linux.
-# Environment: MINI_VERSION, MINI_INSTALL_DIR, MINI_DOWNLOAD_URL, MINI_NO_MODIFY_PATH,
-#              MINI_FROM_SOURCE, MINI_REPO_URL.
+# Environment: BMINI_VERSION, BMINI_INSTALL_DIR, BMINI_DOWNLOAD_URL,
+#              BMINI_NO_MODIFY_PATH, BMINI_FROM_SOURCE, BMINI_REPO_URL.
+#              The legacy MINI_* names still work as fallbacks when the
+#              matching BMINI_* variable is unset or empty.
 set -eu
 
 repo=morler/bmini
-repo_url=${MINI_REPO_URL:-https://github.com/morler/bmini.git}
-download_url=${MINI_DOWNLOAD_URL:-https://github.com/morler/bmini/releases}
-version=${MINI_VERSION:-}
-no_modify_path=${MINI_NO_MODIFY_PATH:-}
-from_source=${MINI_FROM_SOURCE:-}
+repo_url=${BMINI_REPO_URL:-${MINI_REPO_URL:-https://github.com/morler/bmini.git}}
+download_url=${BMINI_DOWNLOAD_URL:-${MINI_DOWNLOAD_URL:-https://github.com/morler/bmini/releases}}
+version=${BMINI_VERSION:-${MINI_VERSION:-}}
+no_modify_path=${BMINI_NO_MODIFY_PATH:-${MINI_NO_MODIFY_PATH:-}}
+from_source=${BMINI_FROM_SOURCE:-${MINI_FROM_SOURCE:-}}
 home=${HOME:-}
 
 for arg in "$@"; do
@@ -55,11 +57,7 @@ fi
 asset=bmini-$os-$arch
 
 # Settings.
-if [ -n "${MINI_INSTALL_DIR:-}" ]; then
-	install_dir=$MINI_INSTALL_DIR
-else
-	install_dir=$home/.local/bin
-fi
+install_dir=${BMINI_INSTALL_DIR:-${MINI_INSTALL_DIR:-$home/.local/bin}}
 # A trailing slash would keep the directory from matching its PATH entry.
 while [ "$install_dir" != "/" ] && [ "${install_dir%/}" != "$install_dir" ]; do
 	install_dir=${install_dir%/}
@@ -99,15 +97,15 @@ find_blood() {
 	return 1
 }
 
-# build_from_source clones the repo (or uses a local path in MINI_REPO_URL) and
+# build_from_source clones the repo (or uses a local path in BMINI_REPO_URL) and
 # compiles bmini with the Blood toolchain.
 build_from_source() {
 	blood_bin=$(find_blood) || err "Blood compiler not found.
 Install Blood first:
   curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
-Then re-run with MINI_FROM_SOURCE=1."
+Then re-run with BMINI_FROM_SOURCE=1."
 
-	command -v git >/dev/null 2>&1 || err "git is required when building from source (MINI_FROM_SOURCE=1)"
+	command -v git >/dev/null 2>&1 || err "git is required when building from source (BMINI_FROM_SOURCE=1)"
 
 	src_dir=$tmp/src
 	note "building bmini from source with $($blood_bin --version)..."
@@ -150,7 +148,7 @@ fetch() {
 		fi
 	fi
 	err "download failed: $url
-Check your network connection and the URL, or build from source with Blood (MINI_FROM_SOURCE=1)."
+Check your network connection and the URL, or build from source with Blood (BMINI_FROM_SOURCE=1)."
 }
 
 if [ "$from_source" = 1 ]; then
@@ -211,14 +209,13 @@ fish_escape() {
 changed=
 already=
 # add_line makes the given line the one line of file that ends with the
-# "# bmini" marker: it appends it when there is none, replaces a different one
-# and does nothing when it is already exactly there.
+# "# bmini" marker. Replace legacy "# mini" markers and collapse duplicates.
 add_line() {
 	file=$1
 	line=$2
 	mkdir -p "$(dirname "$file")"
-	if [ -f "$file" ] && grep -q '# bmini$' "$file"; then
-		if grep -qxF -e "$line" "$file"; then
+	if [ -f "$file" ] && grep -Eq '# b?mini$' "$file"; then
+		if grep -qxF -e "$line" "$file" && [ "$(grep -Ec '# b?mini$' "$file")" -eq 1 ]; then
 			message="PATH is already set in $file; open a new terminal for it to take effect"
 			if [ -n "$already" ]; then
 				already="$already
@@ -233,9 +230,9 @@ $message"
 		path_tmp=$file.bmini.$$
 		rm -f "$path_tmp"
 		cp -p "$file" "$path_tmp"
-		MINI_LINE=$line awk '
-			/# bmini$/ {
-				if (!done) { print ENVIRON["MINI_LINE"]; done = 1 }
+		BMINI_LINE=$line awk '
+			/# b?mini$/ {
+				if (!done) { print ENVIRON["BMINI_LINE"]; done = 1 }
 				next
 			}
 			{ print }
@@ -286,5 +283,5 @@ if [ -n "$already" ]; then
 	printf '%s\n' "$already"
 fi
 if [ "$no_modify_path" = 1 ] && ! path_has_dir "$install_dir"; then
-	note "PATH was not modified (MINI_NO_MODIFY_PATH=1); add $install_dir to PATH yourself"
+	note "PATH was not modified (BMINI_NO_MODIFY_PATH=1); add $install_dir to PATH yourself"
 fi

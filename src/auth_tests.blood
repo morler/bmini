@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Test helpers
@@ -216,6 +216,56 @@ test "auth callback parser and Codex authorization URL" {
 // ============================================================================
 // Token storage and external discovery
 // ============================================================================
+
+test "legacy auth.json is read, saved over, and delete does not resurrect" {
+    let env = auth_env("/home/test")?
+    provide {
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Clock.Fixed,
+        std.sys.Random.Fixed,
+    } {
+        write_auth_file("/home/test/.config/mini/auth.json", "{\"codex\":{\"access_token\":\"legacy-tok\",\"refresh_token\":\"legacy-ref\",\"id_token\":\"\",\"account_id\":\"acct-legacy\",\"expires_at\":0},\"supergrok\":{\"access_token\":\"legacy-grok\",\"refresh_token\":\"\",\"id_token\":\"\",\"account_id\":\"\",\"expires_at\":0}}")?
+        assert oauth_has_saved_token("codex")
+        let .Some(tok) = oauth_get_token("codex") else { assert false; return }
+        assert tok.access_token == "legacy-tok"
+        assert auth_path() == "/home/test/.config/bmini/auth.json"
+
+        oauth_save_token("codex", OAuthToken { access_token: "new-tok", refresh_token: "new-ref", id_token: "", account_id: "acct-new", expires_at: 0i64 })?
+        let .Some(got) = oauth_get_token("codex") else { assert false; return }
+        assert got.access_token == "new-tok"
+        assert got.account_id == "acct-new"
+        assert oauth_has_saved_token("supergrok")
+        let .Some(grok) = oauth_get_token("supergrok") else { assert false; return }
+        assert grok.access_token == "legacy-grok"
+        let .Some(legacy_bytes) = read_file_opt("/home/test/.config/mini/auth.json") else { assert false; return }
+        let legacy_text = std.text.from_utf8_lossy(legacy_bytes.view_of())
+        assert legacy_text.contains("legacy-tok")
+
+        assert oauth_delete_token("codex")?
+        assert !oauth_has_saved_token("codex")
+        assert oauth_get_token("codex").is_none()
+        assert oauth_has_saved_token("supergrok")
+        assert !oauth_delete_token("codex")?
+        assert oauth_get_token("codex").is_none()
+    }
+}
+
+test "empty new auth.json shadows legacy store" {
+    let env = auth_env("/home/test")?
+    provide {
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Random.Fixed,
+    } {
+        write_auth_file("/home/test/.config/mini/auth.json", "{\"codex\":{\"access_token\":\"legacy-tok\",\"refresh_token\":\"\",\"id_token\":\"\",\"account_id\":\"\",\"expires_at\":0}}")?
+        write_auth_file("/home/test/.config/bmini/auth.json", "{}")?
+        assert !oauth_has_saved_token("codex")
+        assert oauth_get_token("codex").is_none()
+        assert !oauth_delete_token("codex")?
+        assert oauth_get_token("codex").is_none()
+    }
+}
 
 test "OAuth storage and external discovery" {
     let env = auth_env("/home/test")?

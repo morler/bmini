@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // Port of main.go: CLI entry point, flag parsing, direct tool mode, one-shot
 // prompt mode and interactive boot.

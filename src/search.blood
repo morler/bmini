@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Web fetch/search helpers (port of the web portions of tools.go/search.go)
@@ -468,7 +468,7 @@ priv fn http_open_once(url: str, timeout_ms: u64, limit: u64) -> HttpBytes needs
     let timeout = http.ClientTimeout { connect_ms: t, headers_ms: t, total_ms: t, idle_ms: t }
     let req0 = http.ClientRequest.get(url).with_timeout(timeout)
     let req0 = try {
-        req0.with_header("User-Agent", "mini/$VERSION")?
+        req0.with_header("User-Agent", "bmini/$VERSION")?
     } catch {
         _ => fail err_msg("invalid request header")
     }

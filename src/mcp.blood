@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // MCP (Model Context Protocol) stdio client
@@ -93,13 +93,22 @@ priv fn mcp_canonical_dir(dir: str) -> str needs { std.sys.Fs } {
 }
 
 /// Returns the `mcp.json` paths to read: global, then project (if trusted).
+/// Global: ~/.config/bmini/mcp.json wins over the legacy
+/// ~/.config/mini/mcp.json. Project: .bmini wins over .mini at the same
+/// directory, and a later (deeper) directory wins over an earlier one.
+/// Project paths are only included when trusted.
 pub fn mcp_config_paths(cwd: str, trusted: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let paths: Vec<str> = []
     let h = home_dir()
     if !h.is_empty() {
-        let p = path_join(path_join(path_join(h, ".config"), "mini"), "mcp.json")
-        if mcp_is_file(p) {
-            paths.push(p)
+        let new_p = bmini_config_path("mcp.json")
+        if mcp_is_file(new_p) {
+            paths.push(new_p)
+        } else {
+            let legacy_p = path_join(path_join(path_join(h, ".config"), "mini"), "mcp.json")
+            if mcp_is_file(legacy_p) {
+                paths.push(legacy_p)
+            }
         }
     }
     if !trusted || cwd.is_empty() {
@@ -121,9 +130,14 @@ pub fn mcp_config_paths(cwd: str, trusted: bool) -> Vec<str> needs { std.sys.Env
             continue
         }
         seen.insert(c.clone(), true)
-        let p = path_join(path_join(c, ".mini"), "mcp.json")
-        if mcp_is_file(p) {
-            paths.push(p)
+        let new_p = path_join(path_join(c, ".bmini"), "mcp.json")
+        if mcp_is_file(new_p) {
+            paths.push(new_p)
+        } else {
+            let legacy_p = path_join(path_join(c, ".mini"), "mcp.json")
+            if mcp_is_file(legacy_p) {
+                paths.push(legacy_p)
+            }
         }
     }
     paths
@@ -697,7 +711,7 @@ priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { st
         ("protocolVersion", j_str("2024-11-05")),
         ("capabilities", j_empty_obj()),
         ("clientInfo", j_obj([
-            ("name", j_str("mini")),
+            ("name", j_str("bmini")),
             ("version", j_str(VERSION)),
         ])),
     ])

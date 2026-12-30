@@ -37,8 +37,9 @@ jobs:
       - run: blood check
       - run: blood lint
       - run: blood test
-      - run: blood build -o bmini
+      - run: blood build
       - run: ./bmini -version
+      - run: bash tests/config-compat.sh ./bmini
       - run: ./bmini read README.md 1 5
       - run: ./bmini bash 'echo hello'
       - name: Test terminal newlines (Linux)
@@ -101,13 +102,25 @@ jobs:
           export MINI_DOWNLOAD_URL=http://127.0.0.1:8765
           export MINI_INSTALL_DIR="$tmp/install"
 
+          printf '%s\n' '# leave this line alone' 'export PATH="$HOME/.local/bin:$PATH" # mini' > "$HOME/.bashrc"
           sh install.sh
+          ! grep -q '# mini$' "$HOME/.bashrc"
+          grep -qxF '# leave this line alone' "$HOME/.bashrc"
           "$tmp/install/bmini" -version
           [ "$("$tmp/install/bmini" bash 'echo hello')" = hello ]
 
           # Second run is idempotent on PATH.
           sh install.sh | tee "$tmp/second.out"
           grep -qF "PATH is already set in $HOME/.bashrc; open a new terminal for it to take effect" "$tmp/second.out"
+          [ "$(grep -c '# bmini$' "$HOME/.bashrc")" -eq 1 ]
+
+          # A non-empty BMINI_* wins over the matching MINI_*; an empty
+          # BMINI_* falls back to MINI_*.
+          BMINI_INSTALL_DIR="$tmp/install-bmini" MINI_INSTALL_DIR="$tmp/install-mini" sh install.sh
+          [ -x "$tmp/install-bmini/bmini" ]
+          [ ! -e "$tmp/install-mini/bmini" ]
+          BMINI_INSTALL_DIR="" MINI_INSTALL_DIR="$tmp/install-fallback" BMINI_NO_MODIFY_PATH="" MINI_NO_MODIFY_PATH=1 sh install.sh
+          [ -x "$tmp/install-fallback/bmini" ]
           [ "$(grep -c '# bmini$' "$HOME/.bashrc")" -eq 1 ]
 
           # Corrupted checksum fails and installs nothing.

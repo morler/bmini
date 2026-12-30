@@ -1,0 +1,58 @@
+namespace bmini
+
+// ============================================================================
+// bmini branding: new BMINI_ names with legacy mini / MINI_ fallback
+// ============================================================================
+
+// Environment and config callers may use either spelling; bmini wins.
+priv fn bmini_setting_name(name: str) -> str {
+    if name.starts_with("MINI_") {
+        return std.text.concat("B", name)
+    }
+    name.clone()
+}
+
+priv fn mini_setting_name(name: str) -> str {
+    if name.starts_with("BMINI_") {
+        let old: view str = name[1..name.len()]
+        return old.to_owned()
+    }
+    name.clone()
+}
+
+pub fn bmini_env(name: str) -> Option<str> needs { std.sys.Env } {
+    let primary = bmini_setting_name(name)
+    if std.sys.Env.var(primary) is .Some(v) && !v.is_empty() {
+        return .Some(v)
+    }
+    let legacy = mini_setting_name(name)
+    if legacy != primary && std.sys.Env.var(legacy) is .Some(v) && !v.is_empty() {
+        return .Some(v)
+    }
+    .None
+}
+
+// bmini_config_path is the new config file path (~/.config/bmini/<name>).
+pub fn bmini_config_path(name: str) -> str needs { std.sys.Env } {
+    path_join(path_join(path_join(home_dir(), ".config"), "bmini"), name)
+}
+
+// bmini_config_read_path returns the new config file when it exists, and
+// only then falls back to the legacy ~/.config/mini/<name> file. An existing
+// (even empty) new file shadows the legacy file entirely.
+pub fn bmini_config_read_path(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    config_path_with_fallback(bmini_config_path(name), name)
+}
+
+priv fn config_path_with_fallback(new_path: str, name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let missing = try {
+        let _ = std.sys.Fs.lstat(new_path)?
+        false
+    } catch {
+        std.sys.IoError { kind, .. } => kind is .NotFound,
+    }
+    if missing {
+        return path_join(path_join(path_join(home_dir(), ".config"), "mini"), name)
+    }
+    new_path.clone()
+}

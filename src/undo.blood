@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 pub const UNDO_MAX_TURNS: u64 = 50
 

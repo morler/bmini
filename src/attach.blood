@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Path/mention helpers
@@ -215,13 +215,13 @@ pub fn read_clipboard_image() -> (Vec<u8>, str) needs { std.sys.Fs, std.sys.Env,
     if std.os.target() is .MacOs {
         if std.sys.which("pngpaste", std.sys.WhichMode.BinaryOnly) is .Some(bin) {
             let args: Vec<str> = ["-"]
-            if capture_command_bytes(bin, args, "mini-clip-pngpaste.png") is .Some(data) {
+            if capture_command_bytes(bin, args, "bmini-clip-pngpaste.png") is .Some(data) {
                 if !data.is_empty() {
                     return (data, "image/png")
                 }
             }
         }
-        let tmp = std.path.join(std.sys.temp_dir(), "mini-clip-osascript.png")
+        let tmp = std.path.join(std.sys.temp_dir(), "bmini-clip-osascript.png")
         let _ = std.sys.Fs.write(tmp.clone(), Vec.new<u8>()) ?? ()
         let quoted = go_quote(tmp)
         let script = "set p to POSIX file ${quoted}\nset f to open for access p with write permission\ntry\n\twrite (the clipboard as «class PNGf») to f\n\tclose access f\non error errMsg\n\tclose access f\n\terror errMsg\nend try"
@@ -237,7 +237,7 @@ pub fn read_clipboard_image() -> (Vec<u8>, str) needs { std.sys.Fs, std.sys.Env,
         return (empty, "")
     }
     if std.os.target() is .Windows {
-        let tmp = std.path.join(std.sys.temp_dir(), "mini-clip-powershell.png")
+        let tmp = std.path.join(std.sys.temp_dir(), "bmini-clip-powershell.png")
         let _ = std.sys.Fs.write(tmp.clone(), Vec.new<u8>()) ?? ()
         let quoted = go_quote(tmp)
         let ps = "Add-Type -AssemblyName System.Windows.Forms; $$img = [Windows.Forms.Clipboard]::GetImage(); if ($$null -eq $$img) { exit 1 }; $$img.Save(${quoted}, [System.Drawing.Imaging.ImageFormat]::Png)"
@@ -254,7 +254,7 @@ pub fn read_clipboard_image() -> (Vec<u8>, str) needs { std.sys.Fs, std.sys.Env,
     }
     if std.sys.which("wl-paste", std.sys.WhichMode.BinaryOnly) is .Some(bin) {
         let args: Vec<str> = ["--no-newline", "--type", "image/png"]
-        if capture_command_bytes(bin, args, "mini-clip-wlpaste.png") is .Some(data) {
+        if capture_command_bytes(bin, args, "bmini-clip-wlpaste.png") is .Some(data) {
             if !data.is_empty() {
                 return (data, "image/png")
             }
@@ -262,7 +262,7 @@ pub fn read_clipboard_image() -> (Vec<u8>, str) needs { std.sys.Fs, std.sys.Env,
     }
     if std.sys.which("xclip", std.sys.WhichMode.BinaryOnly) is .Some(bin) {
         let args: Vec<str> = ["-selection", "clipboard", "-t", "image/png", "-o"]
-        if capture_command_bytes(bin, args, "mini-clip-xclip.png") is .Some(data) {
+        if capture_command_bytes(bin, args, "bmini-clip-xclip.png") is .Some(data) {
             if !data.is_empty() {
                 return (data, "image/png")
             }

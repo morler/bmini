@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Test helpers
@@ -26,6 +26,24 @@ priv fn cfg_test_write_key(content: str) -> () needs { std.sys.Env, std.sys.Fs }
 
 priv fn cfg_test_read() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.read_text(cfg_path())?
+}
+
+priv fn cfg_test_write_legacy(content: str) -> () needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let p = path_join(path_join(path_join(home_dir(), ".config"), "mini"), "config")
+    let dir = std.path.parent(p) ?? "."
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write(p, std.bytes.of_str(content))?
+}
+
+priv fn cfg_test_write_legacy_key(content: str) -> () needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let p = path_join(path_join(path_join(home_dir(), ".config"), "mini"), "key")
+    let dir = std.path.parent(p) ?? "."
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write(p, std.bytes.of_str(content))?
+}
+
+priv fn cfg_test_read_legacy() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path_join(path_join(path_join(home_dir(), ".config"), "mini"), "config"))?
 }
 
 priv fn cfg_test_mode() -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -240,7 +258,7 @@ test "save setting preserves comments and formatting" {
         cfg_test_write("# top comment\nUNKNOWN=keep me\n\nMINI_MODEL=old-model\n# trailing top comment\n[openrouter]\n# section comment\nkey=sk-or-file\nmodel=big\nextra=keep-section\n")?
         save_setting("MINI_MODEL", "new-model")?
         let got = cfg_test_read()?
-        for want in ["# top comment", "UNKNOWN=keep me", "# trailing top comment", "[openrouter]", "# section comment", "key=sk-or-file", "model=big", "extra=keep-section", "MINI_MODEL=new-model"] {
+        for want in ["# top comment", "UNKNOWN=keep me", "# trailing top comment", "[openrouter]", "# section comment", "key=sk-or-file", "model=big", "extra=keep-section", "BMINI_MODEL=new-model"] {
             assert got.contains(want)
         }
         assert !got.contains("MINI_MODEL=old-model")
@@ -248,12 +266,13 @@ test "save setting preserves comments and formatting" {
 
         save_setting("MINI_EFFORT", "low")?
         let got2 = cfg_test_read()?
-        assert got2.contains("MINI_EFFORT=low")
-        assert cfg_test_find(got2, "MINI_EFFORT=low") < cfg_test_find(got2, "[openrouter]")
+        assert got2.contains("BMINI_EFFORT=low")
+        assert cfg_test_find(got2, "BMINI_EFFORT=low") < cfg_test_find(got2, "[openrouter]")
 
         save_setting("MINI_MODEL", "")?
         let got3 = cfg_test_read()?
         assert !got3.contains("MINI_MODEL")
+        assert !got3.contains("BMINI_MODEL")
         assert got3.contains("model=big")
         assert got3.contains("UNKNOWN=keep me")
         assert cfg_test_mode()?
@@ -266,7 +285,7 @@ test "save setting creates file" {
         defer { std.r#test.TempDir.close_quiet(move td) }
         save_setting("MINI_PROVIDER", "ollama")?
         let got = cfg_test_read()?
-        assert got.contains("MINI_PROVIDER=ollama")
+        assert got.contains("BMINI_PROVIDER=ollama")
         assert cfg_test_mode()?
     }
 }
@@ -515,6 +534,11 @@ test "env overrides order" {
         assert env_overrides() == ["MINI_PROVIDER", "MINI_BASE_URL"]
         std.sys.Env.Test.set("MINI_MODEL", "m")
         assert env_overrides() == ["MINI_MODEL", "MINI_PROVIDER", "MINI_BASE_URL"]
+        std.sys.Env.Test.set("BMINI_PROVIDER", "clinepass")
+        assert env_overrides() == ["MINI_MODEL", "BMINI_PROVIDER", "MINI_BASE_URL"]
+        std.sys.Env.Test.set("BMINI_MODEL", "bm")
+        std.sys.Env.Test.set("BMINI_BASE_URL", "https://bm/v1")
+        assert env_overrides() == ["BMINI_MODEL", "BMINI_PROVIDER", "BMINI_BASE_URL"]
     }
 }
 
@@ -612,7 +636,7 @@ test "select model clamps and saves level" {
         assert cfg.model == "gpt-x"
         assert cfg.effort == "high"
         let got = cfg_test_read()?
-        for want in ["MINI_PROVIDER=clinepass", "MINI_MODEL=gpt-x", "MINI_EFFORT=high", "model=gpt-x"] {
+        for want in ["BMINI_PROVIDER=clinepass", "BMINI_MODEL=gpt-x", "BMINI_EFFORT=high", "model=gpt-x"] {
             assert got.contains(want)
         }
         assert cfg_test_mode()?
@@ -730,7 +754,7 @@ test "select model save keeps comments and builtin url omitted" {
         assert cfg.effort == "high"
         assert cfg.key == "or-key"
         let got = cfg_test_read()?
-        for want in ["# keep", "# section note", "MINI_PROVIDER=openrouter", "MINI_MODEL=new-model", "MINI_EFFORT=high", "key=or-key", "model=new-model"] {
+        for want in ["# keep", "# section note", "BMINI_PROVIDER=openrouter", "BMINI_MODEL=new-model", "BMINI_EFFORT=high", "key=or-key", "model=new-model"] {
             assert got.contains(want)
         }
         assert !got.contains("url=")
@@ -761,7 +785,7 @@ test "set thinking validates saves and preserves on failure" {
         set_thinking_with(mut cfg, "medium", true, think_levels_vec())?
         assert cfg.effort == "medium"
         let got = cfg_test_read()?
-        assert got.contains("MINI_EFFORT=medium")
+        assert got.contains("BMINI_EFFORT=medium")
         assert cfg_test_mode()?
     }
 }
@@ -802,6 +826,90 @@ test "setting reads env file and default with cache" {
         std.sys.Env.Test.set("MINI_MODEL", "from-env")
         assert setting(mut cache, "MINI_MODEL", "def") == "from-env"
         assert setting_env_or_file("MINI_MODEL", "def") == "from-env"
+    }
+}
+
+test "bmini env and file keys take precedence over mini" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write("MINI_PROVIDER=openrouter\nMINI_MODEL=file-model\nBMINI_MODEL=bmini-model\n\n[openrouter]\nkey=test-fixture\n")?
+        let cfg = load_config()?
+        assert cfg.provider == "openrouter"
+        assert cfg.model == "bmini-model"
+        std.sys.Env.Test.set("MINI_MODEL", "env-mini-model")
+        let cfg2 = load_config()?
+        assert cfg2.model == "env-mini-model"
+        std.sys.Env.Test.set("BMINI_MODEL", "env-bmini-model")
+        let cfg3 = load_config()?
+        assert cfg3.model == "env-bmini-model"
+        std.sys.Env.Test.set("BMINI_MODEL", "")
+        let cfg4 = load_config()?
+        assert cfg4.model == "env-mini-model"
+        std.sys.Env.Test.unset("BMINI_MODEL")
+        std.sys.Env.Test.unset("MINI_MODEL")
+        assert setting_env_or_file("MINI_MODEL", "def") == "bmini-model"
+        std.sys.Env.Test.set("BMINI_API_KEY", "bmini-env-key")
+        let oc = find_provider("opencode") ?? Provider {}
+        assert provider_key(oc) == "bmini-env-key"
+        std.sys.Env.Test.set("MINI_API_KEY", "mini-env-key")
+        assert provider_key(oc) == "bmini-env-key"
+    }
+}
+
+test "legacy config file is read and left untouched on save" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write_legacy("# legacy\nMINI_PROVIDER=openrouter\nMINI_MODEL=legacy-model\n\n[openrouter]\nkey=legacy-key\nmodel=legacy-stored\n")?
+        let cfg = load_config()?
+        assert cfg.provider == "openrouter"
+        assert cfg.model == "legacy-model"
+        assert cfg.key == "legacy-key"
+        save_setting("MINI_EFFORT", "low")?
+        assert cfg_test_read_legacy()? == "# legacy\nMINI_PROVIDER=openrouter\nMINI_MODEL=legacy-model\n\n[openrouter]\nkey=legacy-key\nmodel=legacy-stored\n"
+        let got = cfg_test_read()?
+        assert got.contains("BMINI_EFFORT=low")
+        assert got.contains("MINI_PROVIDER=openrouter")
+        assert got.contains("key=legacy-key")
+        let cfg2 = load_config()?
+        assert cfg2.provider == "openrouter"
+        assert cfg2.effort == "low"
+        assert cfg2.key == "legacy-key"
+        save_setting("MINI_EFFORT", "")?
+        assert !cfg_test_read()?.contains("BMINI_EFFORT")
+        assert !cfg_test_read()?.contains("MINI_EFFORT")
+        assert cfg_test_read_legacy()?.contains("MINI_EFFORT=low") == false
+        assert cfg_test_read_legacy()?.contains("MINI_PROVIDER=openrouter")
+    }
+}
+
+test "new config file shadows legacy file entirely" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write_legacy("MINI_PROVIDER=openrouter\nMINI_MODEL=legacy-model\n\n[openrouter]\nkey=legacy-key\nmodel=legacy-stored\n")?
+        cfg_test_write("BMINI_PROVIDER=clinepass\n\n[clinepass]\nmodel=cline-pass/glm-5.3\n")?
+        std.sys.Env.Test.set("CLINE_API_KEY", "cline-env-key")
+        let cfg = load_config()?
+        assert cfg.provider == "clinepass"
+        assert cfg.model == "cline-pass/glm-5.3"
+        assert cfg.key == "cline-env-key"
+        assert cfg_test_read_legacy()?.contains("MINI_PROVIDER=openrouter")
+    }
+}
+
+test "legacy key file is read and new key file shadows it" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Random.Live } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write_legacy_key("legacy-file-key\n")?
+        let cfg = load_config()?
+        assert cfg.provider == "opencode"
+        assert cfg.key == "legacy-file-key"
+        cfg_test_write_key("new-file-key\n")?
+        let cfg2 = load_config()?
+        assert cfg2.key == "new-file-key"
     }
 }
 

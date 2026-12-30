@@ -1,7 +1,7 @@
 Package {
     name: "bmini"
     toolchain: "0.0.27"
-    entry: "mini.main"
+    entry: "bmini.main"
     src: "src"
     ffi: Ffi {}
     deps: [

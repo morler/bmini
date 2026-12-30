@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // MCP unit and end-to-end tests
@@ -85,6 +85,34 @@ test "mcp config paths and merging global plus trusted project" {
         assert cwd.command == "c"
         assert cwd.env.len() == 1
         assert (cwd.env.get("K") ?? "") == "V"
+    }
+}
+
+test "mcp bmini paths win over legacy mini paths at same level" {
+    let env = std.sys.EnvMap.from([("HOME", "/home/u")]) ?? std.sys.EnvMap.empty()
+    provide { std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/home/u/.config/mini")?
+        std.sys.Fs.make_dir_all("/home/u/.config/bmini")?
+        std.sys.Fs.make_dir_all("/proj/.mini")?
+        std.sys.Fs.make_dir_all("/proj/.bmini")?
+        std.sys.write_text("/home/u/.config/mini/mcp.json", r#"{"mcpServers":{"shared":{"command":"legacy-global"}}}"#)?
+        std.sys.write_text("/home/u/.config/bmini/mcp.json", r#"{"mcpServers":{"shared":{"command":"bmini-global"}}}"#)?
+        std.sys.write_text("/proj/.mini/mcp.json", r#"{"mcpServers":{"shared":{"command":"legacy-proj"},"root":{"command":"r"}}}"#)?
+        std.sys.write_text("/proj/.bmini/mcp.json", r#"{"mcpServers":{"shared":{"command":"bmini-proj"}}}"#)?
+        // Only one global path, the new one.
+        let untrusted_paths = mcp_config_paths("/proj", false)
+        assert untrusted_paths.len() == 1
+        assert untrusted_paths[0] == "/home/u/.config/bmini/mcp.json"
+        let untrusted = mcp_load_configs("/proj", false)
+        assert (untrusted.get("shared") ?? McpServerConfig {}).command == "bmini-global"
+        // Trusted project: .bmini wins over .mini at the same directory.
+        let trusted_paths = mcp_config_paths("/proj", true)
+        assert trusted_paths.len() == 2
+        assert trusted_paths[0] == "/home/u/.config/bmini/mcp.json"
+        assert trusted_paths[1] == "/proj/.bmini/mcp.json"
+        let trusted = mcp_load_configs("/proj", true)
+        assert (trusted.get("shared") ?? McpServerConfig {}).command == "bmini-proj"
+        assert !trusted.contains("root")
     }
 }
 

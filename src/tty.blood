@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Interactive TTY loop, key watcher, bang escape and compaction helpers.

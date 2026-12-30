@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 priv fn api_test_repeat(s: str, n: u64) -> str {
     let out: str = ""
@@ -527,7 +527,7 @@ test "list models extra fields headers and cache" {
         assert sent[0].method == http.Method.Get
         assert sent[0].url == "http://local.test/models"
         assert sent[0].headers.get("Authorization") == .Some("Bearer test-key")
-        assert sent[0].headers.get("User-Agent") == .Some("mini/$VERSION")
+        assert sent[0].headers.get("User-Agent") == .Some("bmini/$VERSION")
 
         // A failed refresh keeps the last successful list.
         http.ClientStubCtrl.clear_routes()
@@ -657,7 +657,7 @@ test "apply provider headers for built-in providers" {
         assert codex.headers.get("OpenAI-Beta") == .Some("responses=experimental")
         assert codex.headers.get("originator") == .Some("codex_cli_rs")
         assert codex.headers.get("session_id") == .Some("sess-3")
-        assert codex.headers.get("User-Agent") == .Some("mini/$VERSION")
+        assert codex.headers.get("User-Agent") == .Some("bmini/$VERSION")
 
         let opencode: http.ClientRequest = apply_provider_headers(
             http.ClientRequest.get("http://local.test"),
@@ -665,7 +665,7 @@ test "apply provider headers for built-in providers" {
             "tok-oc",
             "",
         )?
-        assert opencode.headers.get("X-Title") == .Some("mini")
+        assert opencode.headers.get("X-Title") == .Some("bmini")
         assert opencode.headers.get("x-opencode-session") == .Some("op-sess-1")
         assert opencode.headers.get("Authorization") == .Some("Bearer tok-oc")
 
@@ -676,7 +676,7 @@ test "apply provider headers for built-in providers" {
             "",
         )?
         assert clinepass.headers.get("X-Response-Format") == .Some("openai")
-        assert clinepass.headers.get("X-Title") == .Some("mini")
+        assert clinepass.headers.get("X-Title") == .Some("bmini")
 
         let grok: http.ClientRequest = apply_provider_headers(
             http.ClientRequest.get("http://local.test"),
@@ -695,8 +695,8 @@ test "apply provider headers for built-in providers" {
             "",
             "",
         )?
-        assert openrouter.headers.get("X-Title") == .Some("mini")
-        assert openrouter.headers.get("HTTP-Referer") == .Some("https://github.com/arnavprabhu/mini")
+        assert openrouter.headers.get("X-Title") == .Some("bmini")
+        assert openrouter.headers.get("HTTP-Referer") == .Some("https://github.com/morler/bmini")
         assert openrouter.headers.get("Authorization") is .None
 
         let custom: http.ClientRequest = apply_provider_headers(
@@ -705,13 +705,13 @@ test "apply provider headers for built-in providers" {
             "",
             "",
         )?
-        assert custom.headers.get("X-Title") == .Some("mini")
+        assert custom.headers.get("X-Title") == .Some("bmini")
     }
 }
 
 test "apply provider headers honors grok version env override" {
     provide { std.sys.Env.Test } {
-        std.sys.Env.Test.set("MINI_GROK_VERSION", "9.9.9")
+        std.sys.Env.Test.set("BMINI_GROK_VERSION", "9.9.9")
         let grok: http.ClientRequest = apply_provider_headers(
             http.ClientRequest.get("http://local.test"),
             Config { provider: "supergrok" },

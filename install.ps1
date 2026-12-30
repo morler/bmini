@@ -1,6 +1,8 @@
 # Install bmini on Windows. Runs in Windows PowerShell 5.1 and in PowerShell 7.
-# Environment: MINI_VERSION, MINI_INSTALL_DIR, MINI_DOWNLOAD_URL, MINI_NO_MODIFY_PATH,
-#              MINI_FROM_SOURCE, MINI_REPO_URL.
+# Environment: BMINI_VERSION, BMINI_INSTALL_DIR, BMINI_DOWNLOAD_URL,
+#              BMINI_NO_MODIFY_PATH, BMINI_FROM_SOURCE, BMINI_REPO_URL.
+# The legacy MINI_* names still work as fallbacks when the matching
+# BMINI_* variable is unset or empty.
 #
 # The whole body runs in one script block: when this file is piped to
 # Invoke-Expression (irm ... | iex) nothing leaks into the caller's session and
@@ -12,17 +14,25 @@
         throw "error: $Message"
     }
 
-    $repo = 'morler/bmini'
-    $repoUrl = 'https://github.com/morler/bmini.git'
-    if ($env:MINI_REPO_URL) { $repoUrl = $env:MINI_REPO_URL }
-    $downloadUrl = 'https://github.com/morler/bmini/releases'
-    if ($env:MINI_DOWNLOAD_URL) { $downloadUrl = $env:MINI_DOWNLOAD_URL.TrimEnd('/') }
-    $version = ''
-    if ($env:MINI_VERSION) { $version = $env:MINI_VERSION }
-    $noModifyPath = $env:MINI_NO_MODIFY_PATH -eq '1'
-    $fromSource = $env:MINI_FROM_SOURCE -eq '1'
+    function Pick([string]$New, [string]$Old) {
+        $value = [Environment]::GetEnvironmentVariable($New)
+        if ($value) { return $value }
+        $value = [Environment]::GetEnvironmentVariable($Old)
+        if ($value) { return $value }
+        return ''
+    }
 
-    $installDir = $env:MINI_INSTALL_DIR
+    $repo = 'morler/bmini'
+    $repoUrl = Pick 'BMINI_REPO_URL' 'MINI_REPO_URL'
+    if (-not $repoUrl) { $repoUrl = 'https://github.com/morler/bmini.git' }
+    $downloadUrl = Pick 'BMINI_DOWNLOAD_URL' 'MINI_DOWNLOAD_URL'
+    if (-not $downloadUrl) { $downloadUrl = 'https://github.com/morler/bmini/releases' }
+    $downloadUrl = $downloadUrl.TrimEnd('/')
+    $version = Pick 'BMINI_VERSION' 'MINI_VERSION'
+    $noModifyPath = (Pick 'BMINI_NO_MODIFY_PATH' 'MINI_NO_MODIFY_PATH') -eq '1'
+    $fromSource = (Pick 'BMINI_FROM_SOURCE' 'MINI_FROM_SOURCE') -eq '1'
+
+    $installDir = Pick 'BMINI_INSTALL_DIR' 'MINI_INSTALL_DIR'
     if (-not $installDir) { $installDir = Join-Path $env:LOCALAPPDATA 'Programs\bmini' }
     $installDir = $installDir.TrimEnd('\')
 
@@ -78,17 +88,17 @@
                 }
             }
             if (-not $ok) {
-                Fail "download failed: $url`nCheck your network connection and the URL, or build from source with Blood (`$env:MINI_FROM_SOURCE = '1')."
+                Fail "download failed: $url`nCheck your network connection and the URL, or build from source with Blood (`$env:BMINI_FROM_SOURCE = '1')."
             }
         }
 
         if ($fromSource) {
             $bloodBin = FindBlood
             if (-not $bloodBin) {
-                Fail "Blood compiler not found. Install Blood from https://github.com/anomalyco/blood and re-run with `$env:MINI_FROM_SOURCE = '1'."
+                Fail "Blood compiler not found. Install Blood from https://github.com/anomalyco/blood and re-run with `$env:BMINI_FROM_SOURCE = '1'."
             }
             if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-                Fail "git is required when building from source (`$env:MINI_FROM_SOURCE = '1')."
+                Fail "git is required when building from source (`$env:BMINI_FROM_SOURCE = '1')."
             }
             $srcDir = Join-Path $tmp 'src'
             $bloodVer = & $bloodBin --version
@@ -174,7 +184,7 @@
             Write-Host "open a new terminal for PATH to take effect"
         } elseif (-not $inUserPath -and -not $inSessionPath) {
             if ($noModifyPath) {
-                Write-Host "PATH was not modified (MINI_NO_MODIFY_PATH=1); add $installDir to PATH yourself"
+                Write-Host "PATH was not modified (BMINI_NO_MODIFY_PATH=1); add $installDir to PATH yourself"
             } else {
                 Write-Host "add $installDir to PATH to run bmini from any directory"
             }

@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 const SAMPLE_SEARCH: str = r#"<h2 class="result__title">
   <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fpkg.go.dev%2Fbufio&amp;rut=112884ca">bufio package - bufio - Go Packages</a>
@@ -209,7 +209,11 @@ test "update notice behavior" {
         assert update_notice_with(cfg, "dev") == ""
         assert http.ClientStubCtrl.request_count() == 0u64
 
-        // Opt-out via env var skips check.
+        // Opt-out via env var skips check (new BMINI_ name wins, MINI_ still works).
+        std.sys.Env.Test.set("BMINI_NO_UPDATE_CHECK", "1")
+        assert update_notice_with(cfg, "v0.4.0") == ""
+        assert http.ClientStubCtrl.request_count() == 0u64
+        std.sys.Env.Test.unset("BMINI_NO_UPDATE_CHECK")
         std.sys.Env.Test.set("MINI_NO_UPDATE_CHECK", "1")
         assert update_notice_with(cfg, "v0.4.0") == ""
         assert http.ClientStubCtrl.request_count() == 0u64
@@ -226,6 +230,36 @@ test "update notice behavior" {
 
         // Up-to-date version produces no notice.
         assert update_notice_with(cfg, "v0.5.0") == ""
+    }
+}
+
+test "update cache new path wins over legacy" {
+    provide {
+        std.sys.SystemFs,
+        std.sys.Random.Fixed,
+        std.sys.Env.Test,
+        std.sys.Clock.Fixed,
+    } {
+        let td = std.r#test.TempDir.with_prefix("mini-cache-test")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let home = td.join("home")?
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Env.Test.set("HOME", home)
+        let new_path = update_cache_path()
+        let legacy_path = update_legacy_cache_path()
+        assert new_path.contains("/.local/share/bmini/update-check.json")
+        assert legacy_path.contains("/.local/share/mini/update-check.json")
+        // Legacy-only cache is read as fallback.
+        update_write_cache_at(UpdateConfig { cache_path: legacy_path.clone(), now_unix: 1_700_000_000i64 }, UpdateCache { latest: "v9.9.9", checked_at: 1_700_000_000i64 })?
+        let fallback = update_read_cache_at(UpdateConfig.default())
+        assert fallback.latest == "v9.9.9"
+        // Writing the default cache goes to the new path and shadows legacy.
+        update_write_cache_at(UpdateConfig.default(), UpdateCache { latest: "v0.5.0", checked_at: 1_700_000_001i64 })?
+        let got = update_read_cache_at(UpdateConfig.default())
+        assert got.latest == "v0.5.0"
+        assert got.checked_at == 1_700_000_001i64
+        let legacy_raw = std.sys.Fs.read_text(legacy_path)?
+        assert legacy_raw.contains("v9.9.9")
     }
 }
 

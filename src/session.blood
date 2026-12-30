@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Session data types
@@ -80,14 +80,23 @@ pub fn session_hash() -> str needs { std.sys.Fs } {
     session_hash_for(session_cwd())
 }
 
-priv fn mini_data_dir(home: str) -> str {
+// New data root (~/.local/share/bmini). Writes always go here.
+priv fn bmini_data_dir(home: str) -> str {
+    let p = path_join(home, ".local")
+    let p = path_join(p, "share")
+    path_join(p, "bmini")
+}
+
+// Legacy data root (~/.local/share/mini). Read-only compatibility: never
+// written to, and never deleted, so old sessions stay readable.
+priv fn legacy_data_dir(home: str) -> str {
     let p = path_join(home, ".local")
     let p = path_join(p, "share")
     path_join(p, "mini")
 }
 
 pub fn session_dir_for(home: str, cwd: str) -> str {
-    let sessions = path_join(mini_data_dir(home), "sessions")
+    let sessions = path_join(bmini_data_dir(home), "sessions")
     path_join(sessions, session_hash_for(cwd))
 }
 
@@ -95,9 +104,15 @@ pub fn session_dir() -> str needs { std.sys.Env, std.sys.Fs } {
     session_dir_for(home_dir(), session_cwd())
 }
 
+// Legacy sessions directory under ~/.local/share/mini. Read-only.
+pub fn session_legacy_dir_for(home: str, cwd: str) -> str {
+    let sessions = path_join(legacy_data_dir(home), "sessions")
+    path_join(sessions, session_hash_for(cwd))
+}
+
 pub fn session_legacy_path_for(home: str, cwd: str) -> str {
     let name = "${session_hash_for(cwd)}.json"
-    path_join(mini_data_dir(home), name)
+    path_join(legacy_data_dir(home), name)
 }
 
 pub fn session_legacy_path() -> str needs { std.sys.Env, std.sys.Fs } {
@@ -531,9 +546,15 @@ pub fn load_session_file_in(mut st: SessionState, home: str, cwd: str, id: str) 
         return fail err_msg("invalid session id \"$id\"")
     }
     let dir = session_dir_for(home, cwd)
+    // New location first; fall back to the legacy (~/.local/share/mini)
+    // sessions directory, then to the legacy flat file for id "legacy".
+    // Legacy files are read-only: st.dir stays the new directory so any
+    // subsequent save writes a new copy and never touches the old file.
+    let new_path = session_path_in(dir, id)
+    let old_path = session_path_in(session_legacy_dir_for(home, cwd), id)
+    let path = if !fs_exists(new_path) && fs_exists(old_path) { old_path } else { new_path }
     if id == "legacy" {
-        let new_path = session_path_in(dir, id)
-        if !fs_exists(new_path) {
+        if !fs_exists(path) {
             let legacy_path = session_legacy_path_for(home, cwd)
             let text = try { std.sys.Fs.read_text(legacy_path)? } catch {
                 std.sys.IoError { .. } => return fail err_msg("session \"legacy\": read failed"),
@@ -557,7 +578,6 @@ pub fn load_session_file_in(mut st: SessionState, home: str, cwd: str, id: str) 
             return history
         }
     }
-    let path = session_path_in(dir, id)
     let text = try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { kind, .. } => {
             if kind is std.sys.IoKind.NotFound {
@@ -629,36 +649,51 @@ priv fn session_meta_for(file: SessionFile, fallback_ns: i64, path: str) -> Sess
 pub fn list_sessions_in(home: str, cwd: str) -> Vec<SessionMeta> needs { std.sys.Fs } {
     let dir = session_dir_for(home, cwd)
     let infos: Vec<SessionMeta> = Vec.new()
+    let seen: Map<str, bool> = Map.new()
     let legacy_json = false
-    let entries_opt: Option<Vec<std.sys.DirEntry>> = try {
-        .Some(std.sys.Fs.list(dir)?)
-    } catch {
-        std.sys.IoError { .. } => .None,
-    }
-    if entries_opt is .Some(entries) {
-        for entry in entries {
-            if entry.kind == std.sys.FileKind.Dir {
-                continue
-            }
-            if !entry.name.ends_with(".json") {
-                continue
-            }
-            let id = trim_suffix(entry.name, ".json")
-            if id == "legacy" {
-                legacy_json = true
-            }
-            let path = session_path_in(dir, id.clone())
-            let parsed: Option<SessionFile> = try {
-                .Some(read_session_file(path.clone(), id)?)
-            } catch {
-                MiniError.Message { .. } => .None,
-                MiniError.NoKey { .. } => .None,
-                MiniError.Cancelled => .None,
-                MiniError.Exit { .. } => .None,
-            }
-            if parsed is .Some(file) {
-                let meta = session_meta_for(file, fs_mtime(path), path)
-                infos.push(meta)
+    // New directory first; the legacy (~/.local/share/mini/sessions)
+    // directory is then merged read-only. On an id collision the new
+    // entry wins, so a session saved under bmini never resurrects from
+    // the old copy. Legacy files are never written or deleted.
+    let dirs: Vec<str> = [dir.clone(), session_legacy_dir_for(home, cwd)]
+    for d in dirs {
+        let entries_opt: Option<Vec<std.sys.DirEntry>> = try {
+            .Some(std.sys.Fs.list(d)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        if entries_opt is .Some(entries) {
+            for entry in entries {
+                if entry.kind == std.sys.FileKind.Dir {
+                    continue
+                }
+                if !entry.name.ends_with(".json") {
+                    continue
+                }
+                let id = trim_suffix(entry.name, ".json")
+                if seen.contains(id.clone()) {
+                    continue
+                }
+                seen.insert(id.clone(), true)
+                if id == "legacy" {
+                    legacy_json = true
+                }
+                let path = session_path_in(d, id.clone())
+                let parsed: Option<SessionFile> = try {
+                    .Some(read_session_file(path.clone(), id)?)
+                } catch {
+                    MiniError.Message { .. } => .None,
+                    MiniError.NoKey { .. } => .None,
+                    MiniError.Cancelled => .None,
+                    MiniError.Exit { .. } => .None,
+                }
+                if parsed is .Some(file) {
+                    let meta = session_meta_for(file, fs_mtime(path), path)
+                    if d != dir {
+                        meta.legacy = true
+                    }
+                    infos.push(meta)
+                }
             }
         }
     }
@@ -698,6 +733,17 @@ pub fn list_sessions_in(home: str, cwd: str) -> Vec<SessionMeta> needs { std.sys
 
 pub fn list_sessions() -> Vec<SessionMeta> needs { std.sys.Env, std.sys.Fs } {
     list_sessions_in(home_dir(), session_cwd())
+}
+
+// Picker note for a legacy entry: legacy sessions stay read-only and are
+// never deleted or moved; continuing one saves a new copy under bmini,
+// which then shadows the old file. Returns "" for new sessions.
+pub fn session_legacy_note(meta: SessionMeta) -> str {
+    if meta.legacy {
+        "legacy mini session (read-only; continuing saves a new bmini copy)"
+    } else {
+        ""
+    }
 }
 
 // ============================================================================
@@ -1019,11 +1065,11 @@ priv fn path_has_jsonl_ext(path: str) -> bool {
     }
 }
 
-// Write the session to path; empty path means mini-session-<id>.md in the working
+// Write the session to path; empty path means bmini-session-<id>.md in the working
 // directory. Refuses to overwrite an existing file.
 pub fn export_session(mut st: SessionState, history: Vec<std.json.Value>, path: str) -> str needs { std.sys.Env, std.sys.Fs } fails { MiniError } {
     let target = if path.is_empty() {
-        "mini-session-${session_current_id(mut st)}.md"
+        "bmini-session-${session_current_id(mut st)}.md"
     } else {
         path.clone()
     }
@@ -1137,7 +1183,12 @@ pub fn session_copy(text: str) needs { std.sys.Stdio } fails { MiniError } {
 // ============================================================================
 
 pub fn hist_path() -> str needs { std.sys.Env } {
-    path_join(mini_data_dir(home_dir()), "history")
+    path_join(bmini_data_dir(home_dir()), "history")
+}
+
+// Legacy history file (~/.local/share/mini/history). Read-only fallback.
+pub fn hist_legacy_path() -> str needs { std.sys.Env } {
+    path_join(legacy_data_dir(home_dir()), "history")
 }
 
 // Store one entry on one line: backslash as \\ and newline as \n.
@@ -1180,9 +1231,11 @@ pub fn hist_unescape(line: str) -> str {
     out.to_str() ?? ""
 }
 
-// Read the input history, oldest entry first.
+// Read the input history, oldest entry first. The new file wins; when it
+// does not exist, fall back to the legacy ~/.local/share/mini/history.
+// Appends always write the new file and never touch the legacy one.
 pub fn hist_load() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
-    let data = read_text_opt(hist_path()) ?? return Vec.new()
+    let data = read_text_opt(hist_path()) ?? read_text_opt(hist_legacy_path()) ?? return Vec.new()
     let lines: Vec<str> = Vec.new()
     for line in data.split("\n") {
         if line.is_empty() {

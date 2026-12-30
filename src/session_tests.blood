@@ -1,4 +1,4 @@
-namespace mini
+namespace bmini
 
 // ============================================================================
 // Test helpers
@@ -597,7 +597,7 @@ test "session export" {
             }
             // An empty path uses the session id.
             let default_path = export_session(mut st, history, "")?
-            let want_default = "mini-session-$id.md"
+            let want_default = "bmini-session-$id.md"
             assert default_path == want_default
             assert std.sys.Fs.exists(want_default)?
             // Existing files must not be overwritten.
@@ -896,6 +896,71 @@ test "history append and load" {
             let data = read_text_or_empty(hist_path())
             assert data.split("\n").len() == 4
             assert data.contains("two\\nlines\\\\here")
+        }
+    }
+}
+
+test "session legacy sessions directory merges read-only with new priority" {
+    provide { std.sys.Host } {
+        let home_td = std.r#test.TempDir.with_prefix("mini-sess")?
+        defer home_td.close_quiet()
+        let home = home_td.path()
+        let cwd = path_join(home, "project")
+        std.sys.Fs.create_dir_mode(cwd, 0o700)?
+        let st = SessionState {}
+        let id = "20250102-030405-abcd"
+        let raw_new = "{\"id\":\"$id\",\"name\":\"new\",\"cwd\":\"$cwd\",\"created\":\"2025-01-02T03:04:05Z\",\"updated\":\"2025-01-02T03:04:06Z\",\"messages\":[{\"role\":\"user\",\"content\":\"from new\"}]}"
+        let raw_old = "{\"id\":\"$id\",\"name\":\"old\",\"cwd\":\"$cwd\",\"created\":\"2025-01-02T03:04:05Z\",\"updated\":\"2025-01-02T03:04:06Z\",\"messages\":[{\"role\":\"user\",\"content\":\"from old\"}]}"
+        assert write_atomic_text_mode(session_path_in(session_dir_for(home, cwd), id), raw_new, 0o600)
+        assert write_atomic_text_mode(session_path_in(session_legacy_dir_for(home, cwd), id), raw_old, 0o600)
+        let infos = list_sessions_in(home, cwd)
+        assert infos.len() == 1
+        assert infos[0].name == "new"
+        assert infos[0].preview == "from new"
+        assert !infos[0].legacy
+        let got = load_session_file_in(mut st, home, cwd, id)?
+        assert got.len() == 1
+        assert session_content(got[0]) == "from new"
+        assert st.dir == session_dir_for(home, cwd)
+        // A distinct legacy-only id is listed read-only and loads into the new dir.
+        let legacy_id = "20250101-010101-1111"
+        let raw_legacy_only = "{\"id\":\"$legacy_id\",\"name\":\"legacy only\",\"cwd\":\"$cwd\",\"created\":\"2025-01-01T01:01:01Z\",\"updated\":\"2025-01-01T01:01:01Z\",\"messages\":[{\"role\":\"user\",\"content\":\"legacy only\"}]}"
+        assert write_atomic_text_mode(session_path_in(session_legacy_dir_for(home, cwd), legacy_id), raw_legacy_only, 0o600)
+        let infos2 = list_sessions_in(home, cwd)
+        assert infos2.len() == 2
+        assert infos2[1].id == legacy_id
+        assert infos2[1].legacy
+        assert session_legacy_note(infos2[0]).is_empty()
+        assert !session_legacy_note(infos2[1]).is_empty()
+        let got2 = load_session_file_in(mut st, home, cwd, legacy_id)?
+        assert session_content(got2[0]) == "legacy only"
+        assert st.dir == session_dir_for(home, cwd)
+        // Saving after loading a legacy session writes only to the new dir.
+        let before = read_text_or_empty(session_path_in(session_legacy_dir_for(home, cwd), legacy_id))
+        let continued: Vec<std.json.Value> = [st_user("legacy only"), st_user("continued")]
+        save_session_in(mut st, home, cwd, continued)
+        assert read_text_or_empty(session_path_in(session_legacy_dir_for(home, cwd), legacy_id)) == before
+        assert std.sys.Fs.exists(session_path_in(session_dir_for(home, cwd), legacy_id))?
+        let infos3 = list_sessions_in(home, cwd)
+        assert infos3.len() == 2
+    }
+}
+
+test "history legacy fallback and new-file priority" {
+    provide { std.sys.Host } {
+        let home_td = std.r#test.TempDir.with_prefix("mini-sess")?
+        defer home_td.close_quiet()
+        let patch = std.sys.EnvPatch.new().set("HOME", home_td.path())?
+        provide { std.sys.Env.Overlay(patch) } {
+            assert hist_load().is_empty()
+            let legacy_path = hist_legacy_path()
+            assert write_atomic_text_mode(legacy_path, "old-one\nold-two\n", 0o644)
+            assert hist_load() == ["old-one", "old-two"]
+            // Appending writes the new file; the legacy file stays untouched.
+            hist_append("fresh")
+            assert read_text_or_empty(legacy_path) == "old-one\nold-two\n"
+            assert hist_load() == ["old-one", "old-two", "fresh"]
+            assert read_text_or_empty(hist_path()).contains("fresh")
         }
     }
 }
