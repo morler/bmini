@@ -893,6 +893,60 @@ pub fn interactive_entry_with(
     )
 }
 
+// POSIX raw mode turns off output processing, so LF alone does not return to column zero.
+priv fn tty_crlf(bytes: [u8], fd: i32) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    if !std.sys.Stdio.is_tty(fd) {
+        return .None
+    }
+    let out = std.bytes.Bytes.new()
+    let start: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] == '\n' && (i == 0 || bytes[i - 1] != '\r') {
+            out.push_bytes(bytes[start..i])
+            out.push_byte('\r')
+            start = i
+        }
+    }
+    if out.is_empty() {
+        return .None
+    }
+    out.push_bytes(bytes[start..bytes.len()])
+    .Some(move out)
+}
+
+priv fn tty_write_crlf_err(bytes: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if tty_crlf(bytes, 2) is .Some(out) {
+        std.sys.Stdio.write_err_bytes(out.view_of())?
+    } else {
+        std.sys.Stdio.write_err_bytes(bytes)?
+    }
+}
+
+priv layer TtyOutput: std.sys.Stdio needs { std.sys.Stdio } {
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {
+        if tty_crlf(bytes, 1) is .Some(out) {
+            std.sys.Stdio.write_out(out.view_of())?
+        } else {
+            std.sys.Stdio.write_out(bytes)?
+        }
+    }
+
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {
+        tty_write_crlf_err(bytes)?
+    }
+
+    fn eprintln(s: str) {
+        let bytes = "${s}\n"
+        if tty_crlf(bytes, 2) is .Some(out) {
+            std.sys.Stdio.write_err_bytes_no_sigpipe(out.view_of()) ?? ()
+        } else {
+            std.sys.Stdio.eprintln(s)
+        }
+    }
+
+    ..
+}
+
 /// Terminal session loop. Sets raw mode, then runs interactive_entry_with.
 pub fn interactive_entry(
     mut app: AppState,
@@ -915,7 +969,13 @@ pub fn interactive_entry(
     defer tty_restore(mode)
     let width = sys_term_width()
     let input = TtyInput.live()
-    interactive_entry_with(mut app, mut sess, mut history, resume, mut input, width, true)
+    if mode is .Some(_) && (std.os.target() is .Linux || std.os.target() is .MacOs) {
+        provide { TtyOutput } {
+            interactive_entry_with(mut app, mut sess, mut history, resume, mut input, width, true)
+        }
+    } else {
+        interactive_entry_with(mut app, mut sess, mut history, resume, mut input, width, true)
+    }
 }
 
 priv fn tty_terminal_setup() -> Option<std.sys.TtyMode> needs { std.sys.Stdio, std.sys.Tty } {

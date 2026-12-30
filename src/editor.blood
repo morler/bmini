@@ -205,26 +205,31 @@ pub fn ed_layout_with(buf: [u32], pos: u64, width: u64, rw: (u32) -> u64 from { 
     let cur_row: u64 = 0
     let cur_col: u64 = 0
     for i in 0..buf.len() {
+        let r = buf[i]
+        let w = if r == '\n' { 0 } else { rw(r) }
+        // Filling the margin leaves a pending wrap, not a new row. A newline consumes it.
+        if col >= width && w > 0 {
+            row += 1
+            col = 0
+        }
         if i == pos {
             cur_row = row
-            cur_col = col
+            cur_col = if col == width && width > 0 { width - 1 } else { col }
         }
-        let r = buf[i]
         if r == '\n' {
             row += 1
             col = 0
         } else {
-            let w = rw(r)
             if w > 0 && col + w > width {
                 row += 1
                 col = 0
             }
             col += w
-            if col >= width {
-                row += 1
-                col = 0
-            }
         }
+    }
+    if col >= width && !buf.is_empty() {
+        row += 1
+        col = 0
     }
     let end_row = row
     let end_col = col

@@ -6,6 +6,35 @@ namespace mini
 // Test helpers
 // ============================================================================
 
+priv layer TtyTestStdout: std.sys.Stdio needs { std.sys.Stdio } {
+    fn is_tty(fd: i32) -> bool { fd == 1 }
+    ..
+}
+
+priv layer TtyTestStderr: std.sys.Stdio needs { std.sys.Stdio } {
+    fn is_tty(fd: i32) -> bool { fd == 2 }
+    ..
+}
+
+test "tty output normalizes only terminal streams" {
+    provide { std.sys.Stdio.Capture } {
+        provide { TtyTestStdout, TtyOutput } {
+            std.sys.Stdio.write_out("\nA\r\nB\nC\r")?
+            std.sys.Stdio.write_err_bytes("not a terminal\n")?
+        }
+        assert std.sys.Stdio.Capture.stdout_text()? == "\r\nA\r\nB\r\nC\r"
+        assert std.sys.Stdio.Capture.stderr_text()? == "not a terminal\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        provide { TtyTestStderr, TtyOutput } {
+            std.sys.Stdio.eprintln("A\nB")
+            std.sys.Stdio.write_out("not a terminal\n")?
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == "A\r\nB\r\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "not a terminal\n"
+    }
+}
+
 priv fn tty_t_user(content: str) -> std.json.Value {
     j_obj([("role", j_str("user")), ("content", j_str(content))])
 }

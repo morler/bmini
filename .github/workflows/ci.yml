@@ -25,9 +25,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install Clang and LLD (Linux)
+      - name: Install Clang, LLD and tmux (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld tmux
       - name: Install Blood
         run: |
           (cd "$RUNNER_TEMP" && curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.25)
@@ -41,6 +41,9 @@ jobs:
       - run: ./bmini -version
       - run: ./bmini read README.md 1 5
       - run: ./bmini bash 'echo hello'
+      - name: Test terminal newlines (Linux)
+        if: runner.os == 'Linux'
+        run: bash tests/tty-newline.sh ./bmini
 
   install:
     strategy:

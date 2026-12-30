@@ -182,6 +182,20 @@ test "editor TestLayoutWide" {
     assert cr == 0 && cc == 4 && er == 1 && ec == 0
 }
 
+test "editor explicit newline at the right margin" {
+    let buf = ed_runes("abc\nx")
+    let (before_row, before_col, _, _) = ed_layout(buf, 3, 5)
+    assert before_row == 0 && before_col == 4
+    let (cr, cc, er, ec) = ed_layout(buf, 5, 5)
+    assert cr == 1 && cc == 1 && er == 1 && ec == 1
+
+    let combining = ed_runes("abc\u{0301}\nx")
+    let (combined_row, combined_col, _, _) = ed_layout(combining, 4, 5)
+    assert combined_row == 0 && combined_col == 4
+    let (_, _, end_row, end_col) = ed_layout(combining, 6, 5)
+    assert end_row == 1 && end_col == 1
+}
+
 test "editor TestEdPrevNext" {
     let buf = ed_runes("e\u{0301}x")
     assert ed_prev(buf, 3) == 2
