@@ -672,9 +672,8 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
 }
 
 pub fn main() -> u8 {
-    // http.Client.Host bundles std.sys.Host and std.tasks.PoolTasks with the live
-    // HTTP client and DNS lookup layers.
-    provide { http.Client.Host } {
+    // Keep the existing pure-Blood TLS backend in one scope for the CLI.
+    provide { tls.Unaudited, http.Client.Host } {
         run_cli(std.os.args())
     }
 }

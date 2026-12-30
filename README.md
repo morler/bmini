@@ -41,7 +41,7 @@ available; set `MINI_NO_UPDATE_CHECK=1` to turn that check off. To uninstall,
 delete the `bmini` binary (and `bmini.exe` on Windows) and the line that ends with
 `# bmini` from your shell's start-up file.
 
-Build and install from source with [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`, Clang 16+, LLD on Linux):
+Build and install from source with [Blood](https://github.com/anomalyco/blood) (`v0.0.27`, Clang 16+, LLD on Linux):
 
     curl -fsSL https://github.com/morler/bmini/releases/latest/download/install.sh | MINI_FROM_SOURCE=1 sh
 
@@ -64,15 +64,15 @@ Windows, build locally with `$env:MINI_FROM_SOURCE = '1'`.
 
 ## Build & Test
 
-Requires [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`), Clang 16+,
+Requires [Blood](https://github.com/anomalyco/blood) (`v0.0.27`), Clang 16+,
 and LLD (on Linux). Sources live in `src/` (22 source modules and 18 test
-suites) declared by `package.blood` with first-party Blood `http` and `regex`
+suites) declared by `package.blood` with first-party Blood `http`, `regex`, and `tls`
 dependencies pinned in `package.lock`.
 
-    blood pkg fetch          # fetch locked http and regex dependencies
+    blood pkg fetch          # fetch locked dependencies
     blood check              # type, ownership, and effect check
     blood lint               # static lints
-    blood test               # run all 344 unit and integration tests
+    blood test               # run all 346 unit and integration tests
     blood build -o bmini     # build native binary
     strip bmini              # optional (Blood strips release binaries by default)
 
