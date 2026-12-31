@@ -447,10 +447,16 @@ priv fn cmd_hotkeys() needs { std.sys.Stdio } {
     }
 }
 
-priv fn cmd_code(mut app: AppState) needs { std.sys.Stdio } {
+priv fn cmd_code(mut app: AppState) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     app.code_mode = !app.code_mode
     app.system_prompt_cache = .None
+    let val = if app.code_mode { "1" } else { "0" }
     let state = if app.code_mode { "on" } else { "off" }
+    let save_res = try save_setting("BMINI_CODE", val)
+    if save_res is .Err(e) {
+        cmd_err(e)
+    }
+    app.settings_cache = .None
     cmd_print_err("codemode ${state}")
 }
 

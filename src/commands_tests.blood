@@ -989,9 +989,32 @@ test "hotkeys help code reasoning and quit" {
             assert help.contains(d.note)
         }
         std.sys.Stdio.Capture.clear_stderr()
+        cmd_t_write_config("MINI_CODE=0\nMINI_PROVIDER=openai\nMINI_MODEL=m\n[openai]\nkey=test\nurl=http://new\n")?
+        assert setting(mut app.settings_cache, "MINI_CODE", "") == "0"
+        app.system_prompt_cache = .Some("cached")
         let _ = cmd_exec(mut app, mut sess, mut history, "/code")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("codemode on")
         assert app.code_mode
+        assert app.settings_cache is .None
+        assert app.system_prompt_cache is .None
+        let saved = cmd_t_read_config()?
+        assert saved.contains("BMINI_CODE=1\n")
+        assert !saved.contains("MINI_CODE=0")
+        assert setting(mut app.settings_cache, "MINI_CODE", "") == "1"
+        app.code_mode = false
+        assert cmd_exec(mut app, mut sess, mut history, "/reload") is .Reload
+        assert app.code_mode
+
+        std.sys.Stdio.Capture.clear_stderr()
+        let _ = cmd_exec(mut app, mut sess, mut history, "/code")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("codemode off")
+        assert !app.code_mode
+        assert cmd_t_read_config()?.contains("BMINI_CODE=0\n")
+        let fresh = AppState {}
+        assert setting(mut fresh.settings_cache, "MINI_CODE", "") == "0"
+        app.code_mode = true
+        assert cmd_exec(mut app, mut sess, mut history, "/reload") is .Reload
+        assert !app.code_mode
 
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/reasoning")
