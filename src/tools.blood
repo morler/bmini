@@ -484,33 +484,6 @@ pub fn numbered_context(lines: Vec<str>, i: u64) -> str {
     out
 }
 
-pub fn format_numbered_lines(lines: Vec<str>, start: u64, limit: u64) -> str {
-    let start_line = if start < 1u64 { 1u64 } else { start }
-    let lim = if limit < 1u64 { 1u64 } else { limit }
-    let start_idx = start_line - 1u64
-    if start_idx >= lines.len() {
-        return ""
-    }
-    let probe = start_idx + lim
-    let end_idx = if probe < lines.len() { probe } else { lines.len() }
-    let out = ""
-    for i in start_idx..end_idx {
-        let raw_line = lines[i].clone()
-        let line = if raw_line.len() > 2000u64 {
-            let cut = std.text.floor_char_boundary(raw_line, 2000u64)
-            let head: view str = raw_line[0..cut]
-            "${head}…[line cut]"
-        } else {
-            raw_line
-        }
-        out.push("${pad_u64_start(i + 1u64, 6u64)}\t${line}\n")
-    }
-    if end_idx < lines.len() {
-        out.push("[${lines.len() - end_idx} more lines]")
-    }
-    out
-}
-
 priv fn replace_first(s: str, old_text: str, new_text: str) -> str {
     let idx = try { std.text.find(s, old_text)? } catch {
         NotFound { .. } => return s.clone()
@@ -1239,11 +1212,65 @@ priv fn read_error(path: str, kind: std.sys.IoKind, err_path: str) -> MiniError 
     err_msg(base_err)
 }
 
+priv const READ_CHUNK_BYTES: u64 = 16384
+priv const READ_MAX_OUTPUT_BYTES: u64 = 131072
+priv const READ_LINE_MAX_BYTES: u64 = 2000
+
+priv fn read_page(fd: std.os.Fd, size: u64, first: u64, limit: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let chunk = std.bytes.Bytes.with_capacity(READ_CHUNK_BYTES)
+    // Include enough lookahead to decode a UTF-8 character crossing the cut.
+    let line = std.bytes.Bytes.with_capacity(READ_LINE_MAX_BYTES + 4u64)
+    let out = ""
+    let pos = 0u64
+    let number = 1u64
+    let has_tail = false
+    loop {
+        chunk.clear()
+        let n = std.sys.Fs.read_at(fd, pos, READ_CHUNK_BYTES, mut chunk)?
+        let raw = chunk.view_of()
+        if pos == 0u64 && is_binary_bytes(raw[0..std.num.min(n, 8000u64)]) {
+            return "binary file, $size bytes"
+        }
+        let at = 0u64
+        while at < n || (n == 0u64 && has_tail) {
+            if number >= first && number - first >= limit {
+                out.push("[more lines; use offset=$number to continue]")
+                return out
+            }
+            let end = std.bytes.find_byte(raw, at, n, 10u8)
+            if number >= first {
+                let keep = std.num.min(end - at, READ_LINE_MAX_BYTES + 4u64 - line.len())
+                line.push_bytes(raw[at..at + keep])
+            }
+            has_tail = end == n && n != 0u64
+            if !has_tail {
+                if number >= first {
+                    let text = std.text.from_utf8_lossy(line.view_of())
+                    let cut = std.text.floor_char_boundary(text, std.num.min(text.len(), READ_LINE_MAX_BYTES))
+                    let shown: view str = text[0..cut]
+                    let suffix = if cut < text.len() { "…[line cut]" } else { "" }
+                    let entry = "${pad_u64_start(number, 6u64)}\t$shown$suffix\n"
+                    if out.len() + entry.len() > READ_MAX_OUTPUT_BYTES - 64u64 {
+                        out.push("[more lines; use offset=$number to continue]")
+                        return out
+                    }
+                    out.push(entry)
+                }
+                number += 1u64
+                line.clear()
+                at = if end < n { end + 1u64 } else { n }
+            } else {
+                at = n
+            }
+        }
+        if n == 0u64 { return out }
+        pos += n
+    }
+}
+
 pub fn tool_read(args: std.json.Value) -> str needs { std.sys.Fs } fails { MiniError } {
     let path = j_get_str(args, "path")
-    let fi = try {
-        std.sys.Fs.stat(path)?
-    } catch {
+    let fi = try { std.sys.Fs.stat(path)? } catch {
         std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
     }
     if fi.kind is std.sys.FileKind.Dir {
@@ -1263,24 +1290,24 @@ pub fn tool_read(args: std.json.Value) -> str needs { std.sys.Fs } fails { MiniE
         }
         return out
     }
-    let data = try {
-        std.sys.Fs.read(path)?
-    } catch {
+    if !(fi.kind is std.sys.FileKind.File) && !(fi.kind is std.sys.FileKind.Symlink) {
+        fail err_msg("cannot read non-regular file: $path (Invalid)")
+    }
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.ReadNonBlock)? } catch {
         std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
     }
-    let probe_end = if data.len() > 8000u64 { 8000u64 } else { data.len() }
-    let head: view [u8] = data[0..probe_end]
-    if is_binary_bytes(head) {
-        return "binary file, ${data.len()} bytes"
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = try { std.sys.Fs.stat_fd(fd)? } catch {
+        std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
     }
-    let text = std.text.from_utf8_lossy(data.view_of())
-    let lines = std.text.split(text, "\n")
-    if !lines.is_empty() && lines[lines.len() - 1u64].is_empty() {
-        lines.truncate(lines.len() - 1u64)
+    if !(st.kind is std.sys.FileKind.File) {
+        fail err_msg("cannot read non-regular file: $path (Invalid)")
     }
     let start = clamp_min_u64(arg_num(args, "offset", 1i64))
     let limit = clamp_min_u64(arg_num(args, "limit", 2000i64))
-    format_numbered_lines(lines, start, limit)
+    try { read_page(fd, st.len, start, limit)? } catch {
+        std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
+    }
 }
 
 priv fn fs_io_msg(e: std.sys.IoError) -> MiniError {

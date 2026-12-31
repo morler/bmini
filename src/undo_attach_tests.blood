@@ -474,6 +474,23 @@ test "user message clips large text attachments in the middle" {
     }
 }
 
+test "user message refuses oversized images and special file attachments" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("bmini-attach-bound")?
+        defer td.close_quiet()
+        let png = td.join("big.png")?
+        let fd = std.sys.Fs.open(png, std.sys.OpenHow.CreateNew)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_at(fd, ATTACH_IMAGE_MAX_BYTES, [1u8])?
+        let fifo = td.join("pipe")?
+        let cmd = std.sys.command("mkfifo")
+        cmd.args = [fifo.clone()]
+        let _ = std.sys.Process.run(cmd)?
+        let (_, attached) = build_user_message("@$png @$fifo @/dev/null")
+        assert attached.is_empty()
+    }
+}
+
 test "user message truncates directory listings after 200 entries" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Process.Test } {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-dir-")?

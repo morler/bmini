@@ -175,14 +175,6 @@ test "TestLineHelpers" {
     assert closest_line(["alpha"], ["zzz"]) is .None
 }
 
-test "TestFormatNumberedLines" {
-    let lines: Vec<str> = ["l1", "l2", "l3", "l4", "l5"]
-    assert format_numbered_lines(lines, 2u64, 2u64) == "     2\tl2\n     3\tl3\n[2 more lines]"
-    assert format_numbered_lines(lines, 1u64, 100u64) == "     1\tl1\n     2\tl2\n     3\tl3\n     4\tl4\n     5\tl5\n"
-    let long: Vec<str> = [std.text.repeat("b", 2500u64)]
-    let got = format_numbered_lines(long, 1u64, 10u64)
-    assert got == "     1\t${std.text.repeat("b", 2000u64)}…[line cut]\n"
-}
 
 // ============================================================================
 // sys_test.go
@@ -339,7 +331,7 @@ test "TestRead" {
         let p = td.join("f.txt")?
         std.sys.Fs.write(p, std.bytes.of_str("l1\nl2\nl3\nl4\nl5"))?
         let got = tool_read(j_obj([("path", j_str(p)), ("offset", j_int(2)), ("limit", j_int(2))]))?
-        assert got == "     2\tl2\n     3\tl3\n[2 more lines]"
+        assert got == "     2\tl2\n     3\tl3\n[more lines; use offset=4 to continue]"
         let all = tool_read(j_obj([("path", j_str(p))]))?
         assert !all.contains("more lines")
 
@@ -365,6 +357,76 @@ test "TestRead" {
         std.sys.Fs.write(longp, std.bytes.of_str("short\n${std.text.repeat("b", 2500u64)}\n"))?
         let got_long = tool_read(j_obj([("path", j_str(longp))]))?
         assert got_long == "     1\tshort\n     2\t${std.text.repeat("b", 2000u64)}…[line cut]\n"
+    }
+}
+
+test "TestReadPaginationAndOffset" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-read-page")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let p = td.join("many.txt")?
+        let text = ""
+        for i in 1u64..=10u64 {
+            text.push("line${i}\n")
+        }
+        std.sys.Fs.write(p, std.bytes.of_str(text))?
+        let first = tool_read(j_obj([("path", j_str(p)), ("offset", j_int(1)), ("limit", j_int(3))]))?
+        assert first == "     1\tline1\n     2\tline2\n     3\tline3\n[more lines; use offset=4 to continue]"
+        let second = tool_read(j_obj([("path", j_str(p)), ("offset", j_int(4)), ("limit", j_int(3))]))?
+        assert second == "     4\tline4\n     5\tline5\n     6\tline6\n[more lines; use offset=7 to continue]"
+        let tail = tool_read(j_obj([("path", j_str(p)), ("offset", j_int(8)), ("limit", j_int(10))]))?
+        assert tail == "     8\tline8\n     9\tline9\n    10\tline10\n"
+        assert tool_read(j_obj([("path", j_str(p)), ("offset", j_int(11))]))? == ""
+        // A huge offset must not overflow or trap.
+        assert tool_read(j_obj([("path", j_str(p)), ("offset", j_int(9223372036854775807))]))? == ""
+        assert tool_read(j_obj([("path", j_str(p)), ("offset", j_int(-5))]))? == tool_read(j_obj([("path", j_str(p))]))?
+    }
+}
+
+test "TestReadOutputByteCap" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-read-cap")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let p = td.join("big.txt")?
+        let text = ""
+        for _i in 1u64..=5000u64 {
+            text.push("${std.text.repeat("x", 100u64)}\n")
+        }
+        std.sys.Fs.write(p, std.bytes.of_str(text))?
+        let got = tool_read(j_obj([("path", j_str(p))]))?
+        assert got.len() <= 131072u64
+        assert got.contains("use offset=")
+        let late = tool_read(j_obj([("path", j_str(p)), ("offset", j_int(4000)), ("limit", j_int(1))]))?
+        assert late.starts_with("  4000\txxxxx")
+        assert late.contains("use offset=4001")
+    }
+}
+
+test "TestReadSymlink" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-read-symlink")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let target = td.join("real.txt")?
+        std.sys.Fs.write(target, std.bytes.of_str("via link\n"))?
+        let link = td.join("link.txt")?
+        std.sys.Fs.symlink(target, link)?
+        assert tool_read(j_obj([("path", j_str(link))]))? == "     1\tvia link\n"
+    }
+}
+
+test "TestReadSpecialFiles" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-read-fifo")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let fifo = td.join("pipe")?
+        let made = tool_bash(j_obj([("command", j_str("mkfifo '${fifo}'"))]), 0i64)?
+        assert !made.contains("exit")
+        // A writerless FIFO must be refused, not blocked on.
+        let msg = call_read_err(j_obj([("path", j_str(fifo))]))
+        assert msg.contains("Invalid")
+        let dev = "/dev/null"
+        let dmsg = call_read_err(j_obj([("path", j_str(dev))]))
+        assert dmsg.contains("Invalid")
     }
 }
 
