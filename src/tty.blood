@@ -410,6 +410,7 @@ priv fn tty_run_agent_plain(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.tasks.Tasks,
 } {
     let outcome: Result<(), MiniError> = try {
@@ -504,6 +505,7 @@ priv fn tty_run_agent_watched(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {
@@ -552,6 +554,7 @@ priv fn tty_run_agent_maybe_watched(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {
@@ -578,6 +581,7 @@ priv fn tty_step_impl(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {
@@ -717,6 +721,7 @@ priv fn interactive_step(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {
@@ -741,6 +746,7 @@ pub fn interactive_loop_with(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {
@@ -828,6 +834,7 @@ priv fn interactive_entry_with(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
 } {

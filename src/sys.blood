@@ -50,8 +50,8 @@ pub fn sys_restore(mode: Option<std.sys.TtyMode> = Option.None) needs { std.sys.
 }
 
 // sys_term_width is the terminal width in columns, 80 when unknown or tiny.
-pub fn sys_term_width() -> u64 needs { std.sys.Tty } {
-    for raw in [0i32, 1i32, 2i32] {
+pub fn sys_term_width(fds: [i32] = [0i32, 1i32, 2i32]) -> u64 needs { std.sys.Tty } {
+    for raw in fds {
         let fd = std.os.from_raw(raw)
         let size: Option<std.sys.Winsize> = try { Option.Some(std.sys.Tty.winsize(fd)?) } catch {
             std.sys.IoError { .. } => Option.None

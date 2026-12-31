@@ -859,14 +859,11 @@ priv fn agent_stream_step(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
 } {
     let render = std.sync.Mutex.new(AgentRenderState {
         ui: app.ui,
-        stream: ui_md_stream_new(
-            ui_width(app.ui),
-            is_stdout_tty(app.ui),
-            is_stderr_tty(app.ui),
-        ),
+        stream: ui_md_stream_new(app.ui),
         text: "",
         reason: "",
     })
@@ -955,6 +952,7 @@ priv fn agent_run_body(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
 } fails { MiniError } {
     let limit = step_limit()
     if app.stats.last_input > context_limit() && !history.is_empty() {
@@ -1071,6 +1069,7 @@ priv fn agent_run_impl(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
 } fails { MiniError } {
     undo_begin_turn(mut app.undo)
     let started = std.sys.Clock.now()
@@ -1107,6 +1106,7 @@ pub fn run_agent(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
 } fails { MiniError } {
     agent_run_impl(mut app, mut mcp, mut history, || -> bool { false })?
 }
@@ -1125,6 +1125,7 @@ pub fn run_agent_with_cancel(
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,
+    std.sys.Tty,
     std.tasks.Tasks,
 } fails { MiniError } {
     agent_run_impl(mut app, mut mcp, mut history, || -> bool {

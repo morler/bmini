@@ -511,7 +511,7 @@ test "raw text and reasoning writers" {
 }
 
 test "result and usage writers write to stderr" {
-    provide { std.sys.Stdio.Capture } {
+    provide { std.sys.Stdio.Capture, std.sys.Tty.Live } {
         let ui = UiState { width_override: 100 }
         ui_result(mut ui, Call { name: "read", args: "" }, "     1\ta\n")
         assert ui.ended_nl
@@ -526,14 +526,23 @@ test "result and usage writers write to stderr" {
     }
 }
 
-test "width and tty helpers honor overrides" {
-    provide { std.sys.Stdio.Capture } {
+priv layer UiWidthTest: std.sys.Tty needs { std.sys.Tty } {
+    fn winsize(fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } {
+        let cols: u16 = if fd.borrow().raw_fd() == 1i32 { 120u16 } else { 60u16 }
+        std.sys.Winsize { rows: 24u16, cols, x_pixels: 0u16, y_pixels: 0u16 }
+    }
+    ..
+}
+
+test "width and tty helpers honor overrides and output descriptors" {
+    provide { std.sys.Stdio.Capture, std.sys.Tty.Live, UiWidthTest } {
         let normal = UiState { width_override: 77, is_tty_override: .Some(false) }
         assert ui_width(normal) == 77
         assert !is_stdout_tty(normal)
         assert !is_stderr_tty(normal)
         let tty = UiState { is_tty_override: .Some(true) }
-        assert ui_width(tty) == 80
+        assert ui_width(tty) == 60
+        assert ui_width(tty, 1i32) == 120
         assert is_stdout_tty(tty)
         let narrow = UiState { width_override: 0, is_tty_override: .Some(false) }
         assert ui_width(narrow) == 100
@@ -541,7 +550,7 @@ test "width and tty helpers honor overrides" {
 }
 
 test "call writer emits a header line" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Tty.Live } {
         let ui = UiState { width_override: 100, is_tty_override: .Some(false) }
         ui_call(mut ui, Call { name: "read", args: r#"{"path":"a.go"}"# })
         assert ui.ended_nl

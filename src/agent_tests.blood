@@ -751,6 +751,7 @@ test "TestRunAgentCancelled" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
         std.tasks.Tasks.Deterministic,
     } {
         let app = AppState {
@@ -801,6 +802,7 @@ test "TestRunAgentStreamingToolCalls" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
     } {
         agent_t_write("/work/file.txt", "hello\n")?
         let read_args = j_encode(j_obj([("path", j_str("/work/file.txt"))]))
@@ -867,6 +869,7 @@ test "TestRunAgentWriteUndo" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
     } {
         std.sys.Fs.make_dir_all("/work")?
         let write_args = j_encode(j_obj([
@@ -917,6 +920,7 @@ test "TestRunAgentStepLimit" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
     } {
         let app = AppState {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
@@ -955,6 +959,7 @@ test "TestRunAgentAutoCompact" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
     } {
         let app = AppState {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
@@ -998,6 +1003,7 @@ test "TestRunAgent401RefreshesOnce" {
         std.sys.Clock.Test,
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
     } {
         std.sys.Fs.make_dir_all("/home/agent/.config/bmini")?
         oauth_save_token("supergrok", OAuthToken {

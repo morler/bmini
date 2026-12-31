@@ -170,6 +170,11 @@ priv fn md_wrap_cases() -> Vec<MdWrapCase> {
         width: 20,
     })
     cases.push(MdWrapCase {
+        input: "宽ABC 宽ABC 宽ABC\n",
+        want: "宽ABC 宽ABC\n宽ABC\n",
+        width: 11,
+    })
+    cases.push(MdWrapCase {
         input: "hello world\nmore text without newline",
         want: "hello\nworld\nmore text\nwithout\nnewline",
         width: 10,
