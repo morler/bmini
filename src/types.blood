@@ -181,6 +181,7 @@ pub struct UiState {
     pub ended_nl: bool = true,
     pub reasoning: bool = false,
     pub show_reasoning: bool = false,
+    pub jsonl: bool = false,
     pub answer_seen: bool = false,
     pub answer_nl: bool = true,
     pub width_override: u64 = 0,

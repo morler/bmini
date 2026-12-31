@@ -753,8 +753,21 @@ priv fn ui_step_end(mut ui: UiState, final: bool) needs { std.sys.Stdio } {
     ui.answer_nl = true
 }
 
+priv fn ui_jsonl(move fields: Vec<(str, std.json.Value)>) needs { std.sys.Stdio } {
+    let line = j_encode(j_obj(move fields))
+    write_out_text("$line\n")
+}
+
+priv fn ui_jsonl_tool(kind: str, c: Call) needs { std.sys.Stdio } {
+    ui_jsonl([("type", j_str(kind)), ("id", j_str(c.id)), ("name", j_str(c.name))])
+}
+
 /// Print the header line of a tool call.
 pub fn ui_call(mut ui: UiState, c: Call) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env } {
+    if ui.jsonl {
+        ui_jsonl_tool("tool_start", c)
+        return
+    }
     let cwd = current_dir()
     let home = home_dir()
     let width = ui_width(ui)
@@ -767,6 +780,10 @@ pub fn ui_call(mut ui: UiState, c: Call) needs { std.sys.Stdio, std.sys.Tty, std
 
 /// Print a preview of a tool result.
 pub fn ui_result(mut ui: UiState, c: Call, res: str) needs { std.sys.Stdio, std.sys.Tty } {
+    if ui.jsonl {
+        ui_jsonl_tool("tool_end", c)
+        return
+    }
     let width = ui_width(ui)
     let s = result_preview(c, res, width)
     if s.is_empty() {
@@ -799,6 +816,16 @@ pub fn ui_usage(
     elapsed_ms: u64,
     context_limit: i64,
 ) needs { std.sys.Stdio, std.sys.Tty } {
+    if ui.jsonl {
+        ui_jsonl([
+            ("type", j_str("usage")),
+            ("input", j_int(tot.input)),
+            ("cached", j_int(tot.cached)),
+            ("output", j_int(tot.output)),
+            ("steps", j_int(steps.to_i64())),
+        ])
+        return
+    }
     let width = ui_width(ui)
     need_nl_locked(mut ui)
     let line = footer_line(tot, steps, elapsed_ms, context_limit, width)
@@ -822,6 +849,10 @@ priv fn ui_md_stream_new(ui: UiState) -> UiMdStream needs { std.sys.Stdio, std.s
 
 /// Stream a chunk of answer text through the Markdown renderer to stdout.
 pub fn ui_text_md(mut ui: UiState, mut stream: UiMdStream, s: str) needs { std.sys.Stdio } {
+    if ui.jsonl {
+        if !s.is_empty() { ui_jsonl([("type", j_str("text_delta")), ("delta", j_str(s))]) }
+        return
+    }
     if ui.reasoning {
         let rem = stream.reason_md.flush()
         if !rem.is_empty() {
@@ -845,7 +876,7 @@ pub fn ui_text_md(mut ui: UiState, mut stream: UiMdStream, s: str) needs { std.s
 
 /// Stream a chunk of reasoning text through the dim Markdown renderer to stderr.
 pub fn ui_reason_md(mut ui: UiState, mut stream: UiMdStream, s: str) needs { std.sys.Stdio } {
-    if !ui.show_reasoning {
+    if ui.jsonl || !ui.show_reasoning {
         return
     }
     if !ui.reasoning {
@@ -863,6 +894,7 @@ pub fn ui_reason_md(mut ui: UiState, mut stream: UiMdStream, s: str) needs { std
 
 /// Flush streaming Markdown buffers at the end of a model step.
 pub fn ui_step_end_md(mut ui: UiState, mut stream: UiMdStream, final: bool) needs { std.sys.Stdio } {
+    if ui.jsonl { return }
     if ui.reasoning {
         let rem = stream.reason_md.flush()
         if !rem.is_empty() {

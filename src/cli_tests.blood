@@ -546,6 +546,39 @@ test "run_cli provider model one-shot" {
     }
 }
 
+test "run_cli streams one-shot JSONL only when requested" {
+    let env = cli_t_env("/home/u")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Net.Live,
+        std.sys.Tty.Live,
+        std.tasks.Tasks.Deterministic,
+    } {
+        cli_t_write("/home/u/.config/bmini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"a\\nb\"}}]}\n\n"
+        body.push(cli_t_sse_text(" next"))
+        http.ClientStubCtrl.on_post("/chat/completions", 200u16, body)
+        assert run_cli(["-provider", "demo", "--jsonl", "-p", "hi"]) == 0u8
+        let events: Vec<std.json.Value> = []
+        for line in std.sys.Stdio.Capture.stdout_text()?.split("\n") {
+            if !line.is_empty() { events.push(j_parse(line)?) }
+        }
+        assert events.len() == 3u64
+        assert j_get_str(events[0], "type") == "text_delta"
+        assert j_get_str(events[0], "delta") == "a\nb"
+        assert j_get_str(events[1], "type") == "text_delta"
+        assert j_get_str(events[1], "delta") == " next"
+        assert j_get_str(events[2], "type") == "usage"
+        assert j_get_i64(events[2], "steps") == 1i64
+    }
+}
+
 test "run_cli piped stdin prompt" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?

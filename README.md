@@ -99,6 +99,12 @@ start with the session picker · `-v` show the model's reasoning · `-version`
 print the version and exit · `-h` or `-help` print usage and exit. If stdin is not a terminal and `-p` is empty, stdin
 is the prompt; `-r` with `-p` or piped input is an error (exit status 2).
 
+For one-shot runs, add `--jsonl` to stream JSON lines on stdout. Events are
+`text_delta` (`delta`), `tool_start` and `tool_end` (`id` and `name`), and `usage`
+(`input`, `cached`, `output` and `steps`). Tool arguments, tool results, and model
+reasoning are not included. Diagnostics still go to stderr. This does not
+change session exports.
+
 ## Configuration
 
 A setting comes from the environment first, then from `~/.config/bmini/config`

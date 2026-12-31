@@ -510,6 +510,33 @@ test "raw text and reasoning writers" {
     }
 }
 
+test "JSONL writes events immediately without reasoning or tool payloads" {
+    provide { std.sys.Stdio.Capture, std.sys.Tty.Live, std.sys.MemFs, std.sys.Env.Test } {
+        let ui = UiState { jsonl: true, show_reasoning: true }
+        let stream = ui_md_stream_new(ui)
+        ui_text_md(mut ui, mut stream, "partial")
+        assert j_get_str(j_parse(std.sys.Stdio.Capture.stdout_text()?)?, "delta") == "partial"
+        std.sys.Stdio.Capture.clear_stdout()
+        ui_reason_md(mut ui, mut stream, "private reasoning")
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        let call = Call { id: "call-1", name: "read", args: "secret args" }
+        ui_call(mut ui, call)
+        assert j_get_str(j_parse(std.sys.Stdio.Capture.stdout_text()?)?, "type") == "tool_start"
+        ui_result(mut ui, call, "secret result")
+        ui_step_end_md(mut ui, mut stream, true)
+        let output = std.sys.Stdio.Capture.stdout_text()?
+        assert !output.contains("secret")
+        let events: Vec<std.json.Value> = []
+        for line in output.split("\n") {
+            if !line.is_empty() { events.push(j_parse(line)?) }
+        }
+        assert events.len() == 2u64
+        assert j_get_str(events[1], "type") == "tool_end"
+        assert j_get_str(events[1], "id") == "call-1"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
 test "result and usage writers write to stderr" {
     provide { std.sys.Stdio.Capture, std.sys.Tty.Live } {
         let ui = UiState { width_override: 100 }

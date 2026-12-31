@@ -1067,7 +1067,7 @@ priv fn agent_run_body(
         for _i in 0..calls.len() {
             results.push("")
         }
-        if read_only_batch(calls, tool_metas) {
+        if !app.ui.jsonl && read_only_batch(calls, tool_metas) {
             for i in 0..calls.len() {
                 if agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"

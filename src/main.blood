@@ -121,12 +121,13 @@ pub struct ParsedFlags {
     pub cont: bool = false,
     pub resume: bool = false,
     pub verbose: bool = false,
+    pub jsonl: bool = false,
     pub show_version: bool = false,
     pub help: bool = false,
     pub positional: Vec<str> = [],
 }
 
-const CLI_USAGE: str = "usage: bmini [flags]\n  -p <prompt>           one-shot prompt\n  -m, -model <ref>      model, provider/model or provider/model:level\n  -provider <name>      provider name\n  -thinking <level>     thinking level\n  -list-models [filter] list the provider's models and exit\n  -code                 codemode on\n  -c                    continue the last session of this directory\n  -r                    start with the session picker\n  -v                    show the model's reasoning\n  -version              print the version and exit\n  -h, -help             print this usage and exit\n"
+const CLI_USAGE: str = "usage: bmini [flags]\n  -p <prompt>           one-shot prompt\n  --jsonl               stream one-shot events as JSON lines on stdout\n  -m, -model <ref>      model, provider/model or provider/model:level\n  -provider <name>      provider name\n  -thinking <level>     thinking level\n  -list-models [filter] list the provider's models and exit\n  -code                 codemode on\n  -c                    continue the last session of this directory\n  -r                    start with the session picker\n  -v                    show the model's reasoning\n  -version              print the version and exit\n  -h, -help             print this usage and exit\n"
 
 // parse_cli_flags parses the flags accepted by main (args excludes argv[0]).
 pub fn parse_cli_flags(args: Vec<str>) -> Result<ParsedFlags, (u8, str)> {
@@ -194,6 +195,7 @@ pub fn parse_cli_flags(args: Vec<str>) -> Result<ParsedFlags, (u8, str)> {
             || name == "c"
             || name == "r"
             || name == "v"
+            || name == "jsonl"
             || name == "version"
             || name == "h"
             || name == "help"
@@ -218,6 +220,8 @@ pub fn parse_cli_flags(args: Vec<str>) -> Result<ParsedFlags, (u8, str)> {
                 out.resume = bval
             } else if name == "v" {
                 out.verbose = bval
+            } else if name == "jsonl" {
+                out.jsonl = bval
             } else if name == "version" {
                 out.show_version = bval
             } else {
@@ -516,6 +520,10 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         return 2u8
     }
 
+    if flags.jsonl && (flags.resume || flags.list_models) {
+        cli_err("error: --jsonl requires a one-shot prompt")
+        return 2u8
+    }
     let app = AppState {}
     app.code_mode = flags.code || setting(mut app.settings_cache, "MINI_CODE", "") == "1"
     app.ui.show_reasoning = setting(mut app.settings_cache, "MINI_THINK", "") == "1"
@@ -629,6 +637,10 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         flags.prompt = cli_read_stdin_all()
     }
     if flags.prompt.is_empty() {
+        if flags.jsonl {
+            cli_err("error: --jsonl requires a one-shot prompt")
+            return 2u8
+        }
         if !std.sys.Stdio.is_tty(0i32) {
             cli_err("error: stdin is not a terminal")
             return 1u8
@@ -655,6 +667,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
     sess.model = cfg.model.clone()
     sess.provider = cfg.provider.clone()
     app.cfg = cfg
+    app.ui.jsonl = flags.jsonl
     let run_res: Result<(), MiniError> = try {
         run_agent(mut app, mut mcp, mut history)?
         Result.Ok(())
