@@ -201,6 +201,41 @@ test "tty TestBangCommand" {
         assert j_get_str(history[0], "content") == "I ran `echo hello`:\nhello\n"
         assert std.sys.Stdio.Capture.stdout_text()?.contains("hello")
         bang_command(mut app, mut sess, mut history, "!  ")
+        bang_command(mut app, mut sess, mut history, "!!echo terminal-only-marker")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("terminal-only-marker")
+        assert history.len() == 1u64
+        assert !j_encode(history[0]).contains("terminal-only-marker")
+        let saved = tty_t_load_saved()
+        assert saved.len() == 1u64
+        assert !j_encode(saved[0]).contains("terminal-only-marker")
+    }
+}
+
+test "tty TestBangCommandInputHistory" {
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
+        std.sys.Clock.Test,
+        std.sys.Net.Live,
+        std.sys.SystemProcess,
+        std.tasks.Tasks.Deterministic,
+    } {
+        tty_t_setup_env()
+        let app = AppState {}
+        let sess = SessionState {}
+        let mcp = McpManager {}
+        defer mcp_close_all(move mcp)
+        let history: Vec<std.json.Value> = []
+        let input: Vec<str> = []
+        let _ = interactive_step(mut app, mut sess, mut history, mut mcp, mut input, "!echo shared", false)
+        let _ = interactive_step(mut app, mut sess, mut history, mut mcp, mut input, "!!echo not-in-history", false)
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("not-in-history")
+        assert input == ["!echo shared"]
+        assert hist_load() == ["!echo shared"]
         assert history.len() == 1u64
     }
 }

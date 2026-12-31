@@ -208,7 +208,7 @@ priv fn tty_print_err(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(s)
 }
 
-/// Runs a ! line as a shell command, shows its output and stores it in history.
+/// Runs a shell escape and shares its output only for a single !.
 pub fn bang_command(
     mut app: AppState,
     mut sess: SessionState,
@@ -242,7 +242,9 @@ pub fn bang_command_with_cancel(
     std.sys.Stdio,
     std.tasks.Tasks,
 } {
-    let cmd: view str = line[1..line.len()]
+    let share = !line.starts_with("!!")
+    let start = if share { 1u64 } else { 2u64 }
+    let cmd: view str = line[start..line.len()]
     let trimmed = std.text.trim(cmd)
     if trimmed.is_empty() {
         return
@@ -258,6 +260,7 @@ pub fn bang_command_with_cancel(
     let stopped = cancel is .Some(tok) && tok.is_cancelled()
     let final_out = if stopped { "[interrupted by the user]" } else { out.clone() }
     ui_out(mut app.ui, final_out)
+    if !share { return }
     history.push(j_obj([
         ("role", j_str("user")),
         ("content", j_str("I ran `${trimmed}`:\n${clip(final_out, 30000i64)}")),
@@ -280,7 +283,9 @@ priv fn bang_command_impl(
     std.sys.Process,
     std.sys.Stdio,
 } {
-    let cmd: view str = line[1..line.len()]
+    let share = !line.starts_with("!!")
+    let start = if share { 1u64 } else { 2u64 }
+    let cmd: view str = line[start..line.len()]
     let trimmed = std.text.trim(cmd)
     if trimmed.is_empty() {
         return
@@ -293,6 +298,7 @@ priv fn bang_command_impl(
         }
     }
     ui_out(mut app.ui, out)
+    if !share { return }
     history.push(j_obj([
         ("role", j_str("user")),
         ("content", j_str("I ran `${trimmed}`:\n${clip(out, 30000i64)}")),
@@ -592,8 +598,10 @@ priv fn tty_step_impl(
     if trimmed.is_empty() {
         return TtyStep.Continue { initial: "" }
     }
-    input_history.push(line.clone())
-    hist_append(line)
+    if !line.starts_with("!!") {
+        input_history.push(line.clone())
+        hist_append(line)
+    }
 
     if line.starts_with("/") {
         let out = cmd_exec(mut app, mut sess, mut history, line)
