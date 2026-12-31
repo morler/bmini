@@ -789,6 +789,7 @@ pub fn interactive_loop_with(
             names,
             specs,
             mut cut,
+            { => ed_git_files(current_dir()) },
         )
         initial = ""
         match res {

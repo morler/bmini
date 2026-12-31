@@ -1,0 +1,106 @@
+namespace bmini
+
+priv const ED_GIT_BYTES: u64 = 1048576
+priv const ED_GIT_RECORDS: u64 = 10000
+priv const ED_GIT_NS: u64 = 350000000
+priv const ED_GIT_CANDIDATES: u64 = 24
+
+// Read tracked paths as NUL-separated bytes. Bound time and output without a shell.
+priv fn ed_git_files(cwd: str) -> Vec<str> needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Env } {
+    let root = git_root(cwd)
+    if root.is_empty() { return [] }
+    let cmd = std.sys.command("git")
+    cmd.args = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", root.clone(), "ls-files", "-z", "--deduplicate"]
+    let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
+    for p in std.sys.Env.vars() {
+        if p.0 != "GIT_NO_LAZY_FETCH" && p.0 != "GIT_ALLOW_PROTOCOL" {
+            let (name, val) = p
+            env.push("$name=$val")
+        }
+    }
+    cmd.env = .Some(env)
+    let opts = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null,
+        own_group: true, detached: true, reset_sigpipe: true,
+    }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch {
+        std.sys.IoError { .. } => return [],
+    }
+    defer std.sys.IoChild.abort(move child)
+    let data = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + ED_GIT_NS
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= deadline || data.len() >= ED_GIT_BYTES { break }
+        let n = try { child.read_stdout_within(mut data, deadline - now)? } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if n == 0 { break }
+    }
+    let paths = ed_git_paths(data.view_of())
+    if cwd == root { return paths }
+    let relative: Vec<str> = []
+    for path in paths {
+        relative.push(std.path.relative(cwd, std.path.join(root, path)))
+    }
+    relative
+}
+
+priv fn ed_git_paths(raw: [u8]) -> Vec<str> {
+    let paths: Vec<str> = []
+    let limit = std.num.min(raw.len, ED_GIT_BYTES)
+    let at: u64 = 0
+    for _ in 0..ED_GIT_RECORDS {
+        let end = std.bytes.find_byte(raw, at, limit, 0)
+        if end == limit { break }
+        let from = at
+        at = end + 1
+        if from == end { continue }
+        let printable = true
+        for i in from..end {
+            if raw[i] < 32 || raw[i] == 127 { printable = false; break }
+        }
+        if !printable { continue }
+        let path = try { std.bytes.to_str(raw[from..end])? } catch {
+            std.Malformed { .. } => continue,
+        }
+        paths.push(path)
+    }
+    paths
+}
+
+priv fn ed_git_query(raw: str) -> bool {
+    !raw.starts_with("/") && !raw.starts_with("\\") && !raw.starts_with("~") &&
+        !raw.starts_with("./") && !raw.starts_with("../") && !raw.contains(":") &&
+        !raw.starts_with("\"") && !raw.starts_with("'")
+}
+
+// A subsequence match supports abbreviations such as "agts" for "agent_tests".
+priv fn ed_git_match(path: str, wanted: [u32]) -> bool {
+    let at: u64 = 0
+    for c: u32 in std.text.lower(path).chars() {
+        if at == wanted.len() { break }
+        if c == wanted[at] { at += 1 }
+    }
+    at == wanted.len()
+}
+
+priv fn ed_git_mentions(paths: [str], query: str) -> Vec<str> {
+    let matches: Vec<str> = []
+    let wanted = ed_runes(std.text.lower(query))
+    for path in paths {
+        if !ed_git_match(path, wanted) { continue }
+        // Attachment parsing supports either quote but not quote escapes.
+        let quoted = path.contains(" ") || path.starts_with("'") || path.starts_with("\"") ||
+            is_mention_trim_byte(path.byte(path.len() - 1))
+        if !quoted {
+            matches.push("@$path")
+        } else if !path.contains("\"") {
+            matches.push("@\"$path\"")
+        } else if !path.contains("'") {
+            matches.push("@'$path'")
+        }
+        if matches.len() == ED_GIT_CANDIDATES { break }
+    }
+    matches
+}

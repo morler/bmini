@@ -494,6 +494,7 @@ pub fn ed_complete_with(
     command_names: [str],
     arg_specs: [EditorArgSpec],
     list_dir: (str) -> Vec<str> from { list_dir },
+    git_files: [str] = [],
 ) -> EditorCompleteResult {
     let p = if pos > buf.len() { buf.len() } else { pos }
     if arg_specs.len() > 0 {
@@ -537,6 +538,16 @@ pub fn ed_complete_with(
         }
     } else if prefix.starts_with("@") {
         let raw = trim_prefix(prefix, "@")
+        if ed_git_query(raw) {
+            let matches = ed_git_mentions(git_files, raw)
+            if matches.len() == 1 {
+                let repl = ed_runes(matches[0])
+                return EditorCompleteResult { buf: ed_replace_range(buf, start, end, repl), pos: start + repl.len(), cands: [] }
+            }
+            if matches.len() > 1 {
+                return EditorCompleteResult { buf: ed_clone_runes(buf), pos: p, cands: matches }
+            }
+        }
         let (dir, base) = ed_split_path(raw)
         for name in list_dir(dir) {
             if name.starts_with(base) {
@@ -1057,6 +1068,7 @@ pub fn read_line(
     command_names: [str],
     arg_specs: [EditorArgSpec],
     mut cut: Vec<u32>,
+    list_git: () -> Vec<str> from { list_git },
 ) -> EditorResult needs { std.sys.Stdio, std.sys.Fs } {
     let state = EditorState.new(prompt, initial, history, width, menu, command_names, arg_specs)
     let target_col: Option<u64> = .None
@@ -1150,7 +1162,14 @@ pub fn read_line(
                 state.buf = ed_runes("${label} ")
                 state.pos = state.buf.len()
             } else {
-                let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) })
+                let (start, _) = ed_word_bounds(state.buf, state.pos)
+                let prefix = ed_runes_range_to_str(state.buf, start, state.pos)
+                let paths: Vec<str> = if prefix.starts_with("@") && ed_git_query(trim_prefix(prefix, "@")) {
+                    list_git()
+                } else {
+                    []
+                }
+                let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
                 state.buf = res.buf
                 state.pos = res.pos
                 if res.cands.len() > 0 {
@@ -1361,6 +1380,7 @@ priv fn read_line_from_bytes(
         command_names,
         arg_specs,
         mut cut,
+        { => Vec.new<str>() },
     )
     (res, sink.buf.to_str() ?? "")
 }
