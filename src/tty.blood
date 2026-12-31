@@ -187,11 +187,19 @@ pub fn key_text(raw: [u8]) -> (str, bool) {
     (input.draft, input.cancelled)
 }
 
-/// Fixed-size key-watcher result used by tests and live watching.
+priv struct TtyApproval {
+    code: str,
+    input: Vec<u8> = [],
+    invalid: bool = false,
+    decision: Option<bool> = .None,
+}
+
+/// Key-watcher state shared by the input reader and agent loop.
 pub struct TtyWatchState {
     pub raw: Vec<u8> = [],
     pub stop: bool = false,
     pub eof: bool = false,
+    priv approval: Option<TtyApproval> = .None,
 }
 
 /// Applies the key watcher to a complete byte sequence. source_closed models
@@ -474,6 +482,68 @@ priv fn tty_run_agent_plain(
     }
 }
 
+// Only the watcher reads stdin during a turn. Approval bytes never become follow-ups.
+priv fn tty_approval_input(mut approval: TtyApproval, bytes: [u8]) -> bool {
+    for b in bytes {
+        if b == 0x03u8 || b == 0x1bu8 || b == 0x04u8 {
+            approval.decision = .Some(false)
+            return true
+        }
+    }
+    if approval.decision.is_some() { return false }
+    for b in bytes {
+        if b == '\r' || b == '\n' {
+            approval.decision = .Some(!approval.invalid && tty_bytes_to_str(approval.input) == approval.code)
+            break
+        }
+        if approval.input.len() >= approval.code.len() { approval.invalid = true }
+        else { approval.input.push(b) }
+    }
+    false
+}
+
+priv fn tty_approve_tool(
+    st: std.sync.Shared<std.sync.Mutex<TtyWatchState>>,
+    source: std.tasks.CancelSource,
+    call: Call,
+) -> ToolApproval needs { std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+    if source.is_cancelled() { return .Cancel }
+    if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(2i32) { return .Deny }
+    // A fresh code prevents queued input from approving this particular call.
+    let bytes = try { std.sys.Random.bytes(4)? } catch { std.os.Errno { .. } => return .Deny }
+    let code = std.enc.hex_str(bytes)
+    let name = std.text.escape_term_hazards(call.name)
+    let args = std.text.escape_term_hazards(std.text.fmt_quoted(call.args))
+    let prompt = "\nApproval required: $name\nArguments (quoted JSON): $args\nType $code then Enter to allow once; Enter to deny; Ctrl-C or Esc to cancel.\n"
+    let shown = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> bool {
+        if s.eof || s.stop || source.is_cancelled() { return false }
+        if tty_decode_watch(s.raw, true).cancelled {
+            source.cancel()
+            return false
+        }
+        let ok = try { std.sys.Stdio.write_err_bytes(prompt)?; true } catch { std.sys.IoError { .. } => false }
+        if ok { s.approval = .Some(TtyApproval { code: code.clone() }) }
+        ok
+    })
+    if !shown { return if source.is_cancelled() { .Cancel } else { .Deny } }
+    let deadline = std.sys.Clock.now() + 120_000_000_000u64
+    let approved = false
+    while !source.is_cancelled() && std.sys.Clock.now() < deadline {
+        let decision = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> Option<bool> {
+            if s.eof || s.stop { return .Some(false) }
+            if s.approval is .Some(a) { return a.decision }
+            .Some(false)
+        })
+        if decision is .Some(answer) {
+            approved = answer
+            break
+        }
+        std.sys.Clock.sleep(std.time.nanos(2_000_000))
+    }
+    std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| { s.approval = .None })
+    if source.is_cancelled() { .Cancel } else if approved { .Allow } else { .Deny }
+}
+
 priv fn tty_watch_live_loop(
     st: std.sync.Shared<std.sync.Mutex<TtyWatchState>>,
     source: std.tasks.CancelSource,
@@ -501,18 +571,27 @@ priv fn tty_watch_live_loop(
             if n == 0 || chunk.len() == 0 {
                 std.sync.Shared.with_mutex<TtyWatchState, ()>(
                     st,
-                    |mut s: TtyWatchState| { s.eof = true },
+                    |mut s: TtyWatchState| {
+                        s.eof = true
+                        if s.approval.is_some() { source.cancel() }
+                    },
                 )
                 break
             }
-            std.sync.Shared.with_mutex<TtyWatchState, ()>(
-                st,
-                |mut s: TtyWatchState| {
-                    for i in 0..chunk.len() {
-                        s.raw.push(chunk.byte(i))
-                    }
-                },
-            )
+            let handled = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> bool {
+                if std.mem.take(mut s.approval) is .Some(a) {
+                    let pending = move a
+                    if tty_approval_input(mut pending, chunk.view_of()) { source.cancel() }
+                    s.approval = .Some(move pending)
+                    return true
+                }
+                for i in 0..chunk.len() { s.raw.push(chunk.byte(i)) }
+                false
+            })
+            if handled {
+                escape_since = .None
+                continue
+            }
             let raw_now = std.sync.Shared.with_mutex<TtyWatchState, Vec<u8>>(
                 st,
                 |mut s: TtyWatchState| -> Vec<u8> { s.raw.clone() },
@@ -608,7 +687,7 @@ priv fn tty_run_agent_watched(
                 => tty_take_followups(st, std.sync.Mutex.with(delivered, |mut count: u64| -> u64 { count }))
             }, |n: u64| {
                 std.sync.Mutex.with(delivered, |mut count: u64| { count += n })
-            })?
+            }, |c: Call| { tty_approve_tool(st, source, c) })?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -1109,6 +1188,10 @@ pub fn interactive_entry(
 } {
     let mode = tty_terminal_setup()
     defer tty_restore(mode)
+    if app.confirm_tools && mode.is_none() {
+        tty_print_err("error: --confirm requires terminal raw mode")
+        return
+    }
     let width = sys_term_width()
     let input = TtyInput.live()
     if mode is .Some(_) && (std.os.target() is .Linux || std.os.target() is .MacOs) {

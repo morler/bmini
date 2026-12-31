@@ -627,7 +627,8 @@ priv fn run_subagent_core(
     prompt: str,
     read_only: bool,
     mut tot: Usage,
-    parallel: bool = false,
+    parallel: bool,
+    approve: Call -> ToolApproval from { approve },
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -702,7 +703,8 @@ priv fn run_subagent_core(
         for i in 0..calls.len() {
             if parallel && std.tasks.scope_cancelled() { fail MiniError.Cancelled }
             if agent_name_allowed(allowed, calls[i].name) {
-                results.push(run_call(mut app, mut mcp, calls[i], false, !parallel))
+                results.push(run_call(mut app, mut mcp, calls[i], false, !parallel, approve))
+                if app.approval_cancelled { fail MiniError.Cancelled }
             } else {
                 results.push("error: tool ${calls[i].name} is not available in this subagent")
             }
@@ -722,6 +724,7 @@ pub fn run_subagent(
     mut mcp: McpManager,
     prompt: str,
     read_only: bool,
+    approve: Call -> ToolApproval from { approve },
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -732,7 +735,7 @@ pub fn run_subagent(
 } fails { MiniError } {
     let tot = Usage {}
     let res: Result<str, MiniError> = try {
-        Result.Ok(run_subagent_core(mut app, mut mcp, prompt, read_only, mut tot)?)
+        Result.Ok(run_subagent_core(mut app, mut mcp, prompt, read_only, mut tot, false, approve)?)
     } catch {
         e => Result.Err(e)
     }
@@ -751,6 +754,7 @@ pub fn tool_agent(
     mut app: AppState,
     mut mcp: McpManager,
     args: std.json.Value,
+    approve: Call -> ToolApproval from { approve },
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -764,12 +768,14 @@ pub fn tool_agent(
         fail err_msg("prompt is required")
     }
     let read_only = j_get_bool(args, "read_only")
-    run_subagent(mut app, mut mcp, prompt, read_only)?
+    run_subagent(mut app, mut mcp, prompt, read_only, approve)?
 }
 
 // ============================================================================
 // Tool dispatcher
 // ============================================================================
+
+pub enum ToolApproval { Allow, Deny, Cancel }
 
 // run_call runs one tool call and returns its clipped result.
 pub fn run_call(
@@ -777,7 +783,8 @@ pub fn run_call(
     mut mcp: McpManager,
     c: Call,
     allow_subagent: bool,
-    spill: bool = true,
+    spill: bool,
+    approve: Call -> ToolApproval from { approve },
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -809,6 +816,16 @@ pub fn run_call(
             return "error: ${msg}"
         }
     }
+    if app.confirm_tools && !tool.read_only {
+        match approve(c) {
+            .Allow => (),
+            .Deny => return "error: tool execution not approved",
+            .Cancel => {
+                app.approval_cancelled = true
+                return "error: tool execution cancelled"
+            },
+        }
+    }
     let outcome: Result<str, MiniError> = if c.name == "bash" {
         try { Result.Ok(tool_bash(args)?) } catch { e => Result.Err(e) }
     } else if c.name == "read" {
@@ -831,7 +848,7 @@ pub fn run_call(
         if !allow_subagent {
             Result.Err(err_msg("nested subagents are not allowed"))
         } else {
-            try { Result.Ok(tool_agent(mut app, mut mcp, args)?) } catch { e => Result.Err(e) }
+            try { Result.Ok(tool_agent(mut app, mut mcp, args, approve)?) } catch { e => Result.Err(e) }
         }
     } else {
         try { Result.Ok(mcp_call_tool(mut mcp, c.name, args)?) } catch { e => Result.Err(e) }
@@ -855,19 +872,43 @@ priv struct AgentRenderState {
     pub stream: UiMdStream,
     pub text: str,
     pub reason: str,
+    pub confirm_tools: bool,
+}
+
+priv fn agent_terminal_text(s: str) -> str {
+    let out = ""
+    let lines = s.split("\n")
+    for i in 0..lines.len() {
+        if i > 0 { out.push("\n") }
+        out.push(std.text.escape_term_hazards(lines[i]))
+    }
+    out
+}
+
+priv fn agent_ui_call(mut ui: UiState, c: Call, confirm: bool) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env } {
+    if confirm {
+        let safe = Call { name: std.text.escape_term_hazards(c.name), args: "{}", ..c.clone() }
+        ui_call(mut ui, safe)
+    } else { ui_call(mut ui, c) }
+}
+
+priv fn agent_ui_result(mut ui: UiState, c: Call, text: str, confirm: bool) needs { std.sys.Stdio, std.sys.Tty } {
+    if confirm {
+        ui_result(mut ui, Call { name: std.text.escape_term_hazards(c.name), args: "{}", ..c.clone() }, agent_terminal_text(text))
+    } else { ui_result(mut ui, c, text) }
 }
 
 priv fn agent_render_text(render: std.sync.Mutex<AgentRenderState>, s: str) needs { std.sys.Stdio } {
     std.sync.Mutex.with(render, |mut r: AgentRenderState| {
         r.text.push(s.clone())
-        ui_text_md(mut r.ui, mut r.stream, s)
+        ui_text_md(mut r.ui, mut r.stream, if r.confirm_tools { agent_terminal_text(s) } else { s.clone() })
     })
 }
 
 priv fn agent_render_reason(render: std.sync.Mutex<AgentRenderState>, s: str) needs { std.sys.Stdio } {
     std.sync.Mutex.with(render, |mut r: AgentRenderState| {
         r.reason.push(s.clone())
-        ui_reason_md(mut r.ui, mut r.stream, s)
+        ui_reason_md(mut r.ui, mut r.stream, if r.confirm_tools { agent_terminal_text(s) } else { s.clone() })
     })
 }
 
@@ -899,6 +940,7 @@ priv fn agent_stream_step(
         stream: ui_md_stream_new(app.ui),
         text: "",
         reason: "",
+        confirm_tools: app.confirm_tools,
     })
     let outcome: Result<StreamResult, MiniError> = loop (refreshed: bool = false) {
         let auth_res: Result<(Config, str), MiniError> = try {
@@ -940,7 +982,7 @@ priv fn agent_stream_step(
         }
     }
     let render_state = std.sync.Mutex.into_inner(move render)
-    let AgentRenderState { ui, stream, text, reason } = move render_state
+    let AgentRenderState { ui, stream, text, reason, .. } = move render_state
     let final = if outcome is .Ok(r) { r.calls.is_empty() } else { true }
     ui_step_end_md(mut ui, mut stream, final)
     AgentStreamOutcome {
@@ -993,6 +1035,7 @@ priv fn agent_run_body(
     goal: str,
     take_followups: () -> Vec<str> from { take_followups },
     accept_followups: u64 -> () from { accept_followups },
+    approve: Call -> ToolApproval from { approve },
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1120,7 +1163,7 @@ priv fn agent_run_body(
         for _i in 0..calls.len() {
             results.push("")
         }
-        if !goal_mode && independent_agent_batch(calls, app.cfg.provider) {
+        if !goal_mode && !app.confirm_tools && independent_agent_batch(calls, app.cfg.provider) {
             for c in calls { ui_call(mut app.ui, c) }
             let outcomes = run_independent_agents(app, calls, cancel_token)
             for i in 0..calls.len() {
@@ -1140,7 +1183,7 @@ priv fn agent_run_body(
                 if agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"
                 } else {
-                    let r = run_call(mut app, mut mcp, calls[i], true)
+                    let r = run_call(mut app, mut mcp, calls[i], true, true, approve)
                     if agent_cancelled(cancelled) {
                         if r.ends_with("[interrupted by the user]") {
                             results[i] = save_cut(r, 30000u64)
@@ -1153,17 +1196,17 @@ priv fn agent_run_body(
                 }
             }
             for i in 0..calls.len() {
-                ui_call(mut app.ui, calls[i])
-                ui_result(mut app.ui, calls[i], results[i])
+                agent_ui_call(mut app.ui, calls[i], app.confirm_tools)
+                agent_ui_result(mut app.ui, calls[i], results[i], app.confirm_tools)
             }
         } else {
             for i in 0..calls.len() {
-                ui_call(mut app.ui, calls[i])
-                if agent_cancelled(cancelled) {
+                agent_ui_call(mut app.ui, calls[i], app.confirm_tools)
+                if app.approval_cancelled || agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"
                 } else {
-                    let r = run_call(mut app, mut mcp, calls[i], true)
-                    if agent_cancelled(cancelled) {
+                    let r = run_call(mut app, mut mcp, calls[i], true, true, approve)
+                    if app.approval_cancelled || agent_cancelled(cancelled) {
                         if r.ends_with("[interrupted by the user]") {
                             results[i] = save_cut(r, 30000u64)
                         } else {
@@ -1173,14 +1216,14 @@ priv fn agent_run_body(
                         results[i] = r
                     }
                 }
-                ui_result(mut app.ui, calls[i], results[i])
+                agent_ui_result(mut app.ui, calls[i], results[i], app.confirm_tools)
             }
         }
         let msgs = tool_messages(calls, results)
         for m in move msgs {
             history.push(m)
         }
-        if agent_cancelled(cancelled) {
+        if app.approval_cancelled || agent_cancelled(cancelled) {
             fail MiniError.Cancelled
         }
         if goal_mode {
@@ -1207,6 +1250,7 @@ priv fn agent_run_impl(
     goal: str,
     take_followups: () -> Vec<str> from { take_followups },
     accept_followups: u64 -> () from { accept_followups },
+    approve: Call -> ToolApproval from { approve },
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1218,12 +1262,13 @@ priv fn agent_run_impl(
     std.sys.Tty,
     std.tasks.Tasks,
 } fails { MiniError } {
+    app.approval_cancelled = false
     undo_begin_turn(mut app.undo)
     let started = std.sys.Clock.now()
     let tot = Usage {}
     let steps = 0u64
     let outcome: Result<(), MiniError> = try {
-        agent_run_body(mut app, mut mcp, mut history, cancelled, cancel_token, mut tot, mut steps, goal, take_followups, accept_followups)?
+        agent_run_body(mut app, mut mcp, mut history, cancelled, cancel_token, mut tot, mut steps, goal, take_followups, accept_followups, approve)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1256,7 +1301,7 @@ pub fn run_agent(
     std.sys.Tty,
     std.tasks.Tasks,
 } fails { MiniError } {
-    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, .None, "", { => Vec.new<str>() }, |_| {})?
+    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, .None, "", { => Vec.new<str>() }, |_| {}, |_| { ToolApproval.Deny })?
 }
 
 // run_agent_with_cancel runs the agent loop and stops when cancel is cancelled.
@@ -1277,7 +1322,7 @@ pub fn run_agent_with_cancel(
     std.sys.Tty,
     std.tasks.Tasks,
 } fails { MiniError } {
-    agent_run_watched(mut app, mut mcp, mut history, cancel, goal, { => Vec.new<str>() }, |_| {})?
+    agent_run_watched(mut app, mut mcp, mut history, cancel, goal, { => Vec.new<str>() }, |_| {}, |_| { ToolApproval.Deny })?
 }
 
 priv fn agent_run_watched(
@@ -1288,6 +1333,7 @@ priv fn agent_run_watched(
     goal: str,
     take_followups: () -> Vec<str> from { take_followups },
     accept_followups: u64 -> () from { accept_followups },
+    approve: Call -> ToolApproval from { approve },
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1305,5 +1351,5 @@ priv fn agent_run_watched(
         } else {
             false
         }
-    }, cancel, goal, take_followups, accept_followups)?
+    }, cancel, goal, take_followups, accept_followups, approve)?
 }

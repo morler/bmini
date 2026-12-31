@@ -1,0 +1,117 @@
+namespace bmini
+
+test "approval input requires the full current code and cancels on terminal controls" {
+    let a = TtyApproval { code: "0abc" }
+    assert !tty_approval_input(mut a, "0a")
+    assert a.decision.is_none()
+    assert !tty_approval_input(mut a, "bc\rqueued")
+    assert a.decision == .Some(true)
+    assert tty_approval_input(mut a, "\x03")
+    assert a.decision == .Some(false)
+    for bad in ["\r", "y\r", "0abcX\r"] {
+        let b = TtyApproval { code: "0abc" }
+        assert !tty_approval_input(mut b, bad)
+        assert b.decision == .Some(false)
+    }
+    let b = TtyApproval { code: "0abc" }
+    assert tty_approval_input(mut b, "0abc\r\x1b")
+    assert b.decision == .Some(false)
+}
+
+test "approval mode escapes terminal controls without removing line breaks" {
+    assert agent_terminal_text("first\n\x1b[6nsecond") == "first\n\\x1b[6nsecond"
+}
+
+test "confirm rejects one-shot and redirected runs before model requests" {
+    provide {
+        std.sys.Host, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        provide { std.sys.Stdio.Capture } {
+            std.sys.Stdio.Capture.set_tty(true)
+            assert run_cli(["--confirm", "-p", "hello"]) == 2
+            assert run_cli(["--confirm", "--jsonl"]) == 2
+            std.sys.Stdio.Capture.set_tty(false)
+            assert run_cli(["--confirm"]) == 2
+            assert http.ClientStubCtrl.request_count() == 0
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("--confirm requires an interactive terminal")
+        }
+    }
+}
+
+test "confirmation gates writes, scripts and subagent tools before execution" {
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Test, std.sys.Random.Fixed,
+        std.sys.Clock.Test, std.sys.Process.Test,
+    } {
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", key: "k" }, confirm_tools: true,
+        }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        agent_t_write("/work/target", "original")?
+        let args = r#"{"path":"/work/target","content":"new"}"#
+        let write = Call { name: "write", args: args.clone() }
+        let n = 0u64
+        let denied = run_call(mut app, mut mgr, write, true, true, |c: Call| {
+            assert c.args == args
+            n += 1
+            .Deny
+        })
+        assert n == 1 && denied.contains("not approved")
+        assert std.sys.Fs.read_text("/work/target")? == "original"
+        let allowed = run_call(mut app, mut mgr, write, true, true, |_| { .Allow })
+        assert allowed.starts_with("wrote") && std.sys.Fs.read_text("/work/target")? == "new"
+        let result = run_call(mut app, mut mgr, Call { name: "code", args: r#"{"script":"exit 1"}"# }, true, true, |_| { .Deny })
+        assert result.contains("not approved")
+        let mcp = McpToolMeta { full_name: "mcp_test_write" }
+        app.mcp_tools = [mcp]
+        let remote = run_call(mut app, mut mgr, Call { name: "mcp_test_write", args: "{}" }, true, true, |_| { .Deny })
+        assert remote.contains("not approved")
+        let read = run_call(mut app, mut mgr, Call { name: "read", args: r#"{"path":"/work/target"}"# }, true, true, |_| {
+            n += 1
+            .Deny
+        })
+        assert n == 1 && read.contains("new")
+
+        AgentTSeqCtl.push(agent_t_tool_reply("child-write", "write", r#"{"path":"/work/target","content":"not allowed"}"#, 1, 1))
+        AgentTSeqCtl.push(agent_t_text_reply("child finished", 1, 1))
+        let child = Call { name: "agent", args: r#"{"prompt":"change the file"}"# }
+        assert run_call(mut app, mut mgr, child, true, true, |_| { .Deny }).contains("not approved")
+        assert http.ClientStubCtrl.request_count() == 0
+        let seen: Vec<str> = []
+        let child_result = run_call(mut app, mut mgr, child, true, true, |c: Call| {
+            seen.push(c.name.clone())
+            if c.name == "agent" { .Allow } else { .Deny }
+        })
+        assert child_result == "child finished"
+        assert seen == ["agent", "write"]
+        assert std.sys.Fs.read_text("/work/target")? == "new"
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs.len() == 2 && agent_t_req_body(reqs[1]).contains("tool execution not approved")
+    }
+}
+
+test "cancelling approval does not write or send another request" {
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Test, std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live, std.tasks.Tasks.Deterministic,
+    } {
+        agent_t_write("/work/target", "original")?
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", key: "k" }, confirm_tools: true,
+        }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("start"))])]
+        AgentTSeqCtl.push(agent_t_tool_reply("w", "write", r#"{"path":"/work/target","content":"new"}"#, 1, 1))
+        let result: Option<MiniError> = try {
+            agent_run_watched(mut app, mut mgr, mut history, .None, "", { => [] }, |_| {}, |_| { .Cancel })?
+            .None
+        } catch { e => .Some(e) }
+        assert result is .Some(MiniError.Cancelled)
+        assert std.sys.Fs.read_text("/work/target")? == "original"
+        assert http.ClientStubCtrl.request_count() == 1
+    }
+}

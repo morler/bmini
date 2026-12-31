@@ -192,6 +192,8 @@ pub struct UiState {
 pub struct AppState {
     pub cfg: Config = Config {},
     pub code_mode: bool = false,
+    pub confirm_tools: bool = false,
+    pub approval_cancelled: bool = false,
     pub ui: UiState = UiState {},
     pub stats: Usage = Usage {},
     pub undo: UndoState = UndoState {},

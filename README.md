@@ -85,6 +85,7 @@ dependencies pinned in `package.lock`.
 
     bmini                    interactive session
     bmini -p "prompt"        one-shot: run the agent until it finishes, then exit
+    bmini --confirm         ask before each non-read-only model tool call
     bmini update [version]   update bmini to the latest (or given) release
     bmini <tool> [args...]   run one tool directly and print its result
 
@@ -196,6 +197,17 @@ and drops those flag overrides.
 | `fetch` | `url*` | fetch a URL as readable text |
 | `agent` | `prompt*`, `[read_only]`, `[independent]` | run an isolated single-turn subagent and return its final answer |
 | `code` | `script*`, `[timeout]` | run a bash script (codemode) |
+
+Start an interactive session with `--confirm` to require one-time approval for
+model calls to `bash`, `write`, `edit`, `code`, `agent`, and all MCP tools.
+Type the displayed code and press Enter to approve only the shown call, press
+Enter without the code to deny, or press Ctrl-C or Esc to cancel the turn.
+Read-only tools do not prompt. Sequential subagents still need approval for
+non-read-only calls they propose. An approved `code` or `bash` call authorizes
+its entire script, not just the first command. This is not a sandbox: direct
+user commands are unchanged, as is the existing MCP startup behavior.
+Confirmation requires a terminal (not `-p`, piped input, or `--jsonl`),
+disables parallel subagents, and never expands `/goal` permissions.
 
 A batch of two or more `agent` calls can run up to three subagents at once
 when every call sets both `read_only: true` and `independent: true`. Only

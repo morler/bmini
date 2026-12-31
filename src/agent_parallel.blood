@@ -40,7 +40,7 @@ priv fn independent_agent(env: std.sys.EnvMap, app: AppState, c: Call) -> Indepe
     let usage = Usage {}
     let text = try {
         provide { std.sys.Env.Fixed(env.clone()) } {
-            run_subagent_core(mut local, mut mgr, prompt, true, mut usage, true)?
+            run_subagent_core(mut local, mut mgr, prompt, true, mut usage, true, |_| { ToolApproval.Deny })?
         }
     } catch {
         MiniError.Cancelled => "[interrupted by the user]",

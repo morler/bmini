@@ -523,15 +523,15 @@ test "TestRunCall" {
     provide { std.sys.Host, http.Client.Stub(move stub_cfg) } {
         let app = AppState {}
         let mgr = McpManager {}
-        assert run_call(mut app, mut mgr, Call { name: "nope", args: "{}" }, true) == "error: unknown tool nope"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "not json" }, true).starts_with("error: arguments are not valid JSON: ")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "[]" }, true).starts_with("error: arguments are not valid JSON: ")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"cmd\":\"echo hi\"}" }, true).starts_with("error: unknown parameter \"cmd\"")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"echo hi\"}" }, true) == "hi\n"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\"}" }, true) == "(no output)"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\",\"timeout\":\"1\"}" }, true) == "(no output)"
-        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"recurse\"}" }, false) == "error: nested subagents are not allowed"
-        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"   \"}" }, true) == "error: prompt is required"
+        assert run_call(mut app, mut mgr, Call { name: "nope", args: "{}" }, true, true, |_| { ToolApproval.Deny }) == "error: unknown tool nope"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "not json" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "[]" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"cmd\":\"echo hi\"}" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: unknown parameter \"cmd\"")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"echo hi\"}" }, true, true, |_| { ToolApproval.Deny }) == "hi\n"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\"}" }, true, true, |_| { ToolApproval.Deny }) == "(no output)"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\",\"timeout\":\"1\"}" }, true, true, |_| { ToolApproval.Deny }) == "(no output)"
+        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"recurse\"}" }, false, true, |_| { ToolApproval.Deny }) == "error: nested subagents are not allowed"
+        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"   \"}" }, true, true, |_| { ToolApproval.Deny }) == "error: prompt is required"
         mcp_close_all(move mgr)
     }
 }
@@ -545,7 +545,7 @@ test "TestRunCallSavesCutOutput" {
         let full = tool_bash(args, 0i64)?
         assert full.len() > 30000u64
         let mgr = McpManager {}
-        let got = run_call(mut app, mut mgr, Call { name: "bash", args: j_encode(args) }, true)
+        let got = run_call(mut app, mut mgr, Call { name: "bash", args: j_encode(args) }, true, true, |_| { ToolApproval.Deny })
         mcp_close_all(move mgr)
         let marker = "bytes cut; full output in "
         let i = got.find(marker)?
@@ -929,17 +929,21 @@ test "goal agent uses local reads and stops before unapproved tools" {
         agent_t_write("/work/file.txt", "keep me\n")?
         AgentTSeqCtl.push(agent_t_tool_reply("r1", "read", r#"{"path":"/work/file.txt"}"#, 5i64, 1i64))
         AgentTSeqCtl.push(agent_t_tool_reply("w1", "write", r#"{"path":"/work/file.txt","content":"wrong"}"#, 5i64, 1i64))
-        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" }, code_mode: true }
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" }, code_mode: true, confirm_tools: true }
         let mgr = McpManager {}
         let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("review files"))])]
+        let approvals = 0u64
         let err: Option<MiniError> = try {
-            run_agent_with_cancel(mut app, mut mgr, mut history, .None, "review files")?
+            agent_run_watched(mut app, mut mgr, mut history, .None, "review files", { => [] }, |_| {}, |_| {
+                approvals += 1
+                .Allow
+            })?
             .None
         } catch {
             e => .Some(e)
         }
         mcp_close_all(move mgr)
-        assert err.is_none()
+        assert err.is_none() && approvals == 0
         let reqs = http.ClientStubCtrl.requests()
         assert reqs.len() == 2u64
         let body = agent_t_req_body(reqs[0])
@@ -975,7 +979,7 @@ test "watched agent inserts followups once after tool results" {
             =>
                 drains += 1
                 ["next-one", "next-two"]
-        }, |n: u64| { accepted += n })?
+        }, |n: u64| { accepted += n }, |_| { ToolApproval.Deny })?
         assert drains == 1u64
         assert accepted == 2u64
         assert history.len() == 6u64
@@ -1007,7 +1011,7 @@ test "watched agent does not save followups on an unconfirmed request" {
         let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("start"))])]
         let accepted: u64 = 0
         let failure: Option<MiniError> = try {
-            agent_run_watched(mut app, mut mgr, mut history, .None, "", { => ["recover me"] }, |n: u64| { accepted += n })?
+            agent_run_watched(mut app, mut mgr, mut history, .None, "", { => ["recover me"] }, |n: u64| { accepted += n }, |_| { ToolApproval.Deny })?
             .None
         } catch { e => .Some(e) }
         assert failure is .Some(e) && e.text().contains("HTTP 400")
@@ -1284,7 +1288,7 @@ test "TestSubagentLengthFinishReturnsTextWithoutExecutingTools" {
         }
         let mgr = McpManager {}
         let res: Result<str, MiniError> = try {
-            Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true)?)
+            Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true, |_| { ToolApproval.Deny })?)
         } catch {
             e => Result.Err(e)
         }
@@ -1535,7 +1539,7 @@ test "TestSubagentReadOnlyAndIsolation" {
         }
         let mgr = McpManager {}
         let res: Result<str, MiniError> = try {
-            Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true)?)
+            Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true, |_| { ToolApproval.Deny })?)
         } catch {
             e => Result.Err(e)
         }
@@ -1585,7 +1589,7 @@ test "TestSubagentReadOnlyAndIsolation" {
         ])
         let call = Call { id: "a1", name: "agent", args: j_encode(args) }
         let mgr2 = McpManager {}
-        let got = run_call(mut app, mut mgr2, call, true)
+        let got = run_call(mut app, mut mgr2, call, true, true, |_| { ToolApproval.Deny })
         mcp_close_all(move mgr2)
         assert got == "via agent tool"
         assert http.ClientStubCtrl.request_count() == 4u64
@@ -1617,7 +1621,7 @@ test "TestSubagentStepLimit" {
         let mgr = McpManager {}
         let err_text = ""
         let sub_res: Result<str, MiniError> = try {
-            Result.Ok(run_subagent(mut app, mut mgr, "loop", true)?)
+            Result.Ok(run_subagent(mut app, mut mgr, "loop", true, |_| { ToolApproval.Deny })?)
         } catch {
             e => Result.Err(e)
         }
