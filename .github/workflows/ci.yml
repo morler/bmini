@@ -40,6 +40,7 @@ jobs:
       - run: blood build
       - run: ./bmini -version
       - run: bash tests/config-compat.sh ./bmini
+      - run: python3 tests/web-proxy.py ./bmini
       - run: ./bmini read README.md 1 5
       - run: ./bmini bash 'echo hello'
       - name: Test terminal newlines (Linux)

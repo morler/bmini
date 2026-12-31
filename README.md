@@ -191,6 +191,17 @@ and drops those flag overrides.
 | `agent` | `prompt*`, `[read_only]` | run an isolated single-turn subagent and return its final answer |
 | `code` | `script*`, `[timeout]` | run a bash script (codemode) |
 
+The built-in `search` and `fetch` tools use `http_proxy`/`HTTP_PROXY` or
+`https_proxy`/`HTTPS_PROXY` for the matching URL scheme, falling back to
+`all_proxy`/`ALL_PROXY`. Lowercase settings take precedence. With a proxy
+configured, these tools require `curl` on PATH and honor `no_proxy`/`NO_PROXY`
+(domain suffixes, `*`, and IP ranges in CIDR notation). HTTPS uses CONNECT
+through HTTP proxies and verifies certificates. Configure only a trusted proxy:
+bmini rejects non-public IP literals and localhost, but the proxy resolves
+hostnames and enforces its own network policy. Requests without a
+proxy or bypassed by `NO_PROXY` keep using the built-in HTTP client. This
+does not change model or update requests.
+
 Additional tools can be loaded from stdio MCP servers configured in
 `~/.config/bmini/mcp.json` (falling back to the legacy `~/.config/mini/mcp.json`)
 or (for trusted folders) `.bmini/mcp.json` or the legacy `.mini/mcp.json`:

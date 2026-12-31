@@ -1,0 +1,134 @@
+namespace bmini
+
+priv fn web_proxy_env(lower: str, upper: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty(lower) ?? std.sys.Env.var_non_empty(upper) ?? ""
+}
+
+priv fn web_proxy_ip_match(host: str, network: str, bits: u64) -> bool {
+    let .Ok(ip) = try std.sys.IpAddr.parse(host) else { return false }
+    let .Ok(net) = try std.sys.IpAddr.parse(network) else { return false }
+    if ip is .V4(a) && net is .V4(b) && bits <= 32u64 {
+        if bits == 0u64 { return true }
+        let shift = (32u64 - bits).to_u32()
+        return (a.bits() >> shift) == (b.bits() >> shift)
+    }
+    if ip is .V6(a) && net is .V6(b) && bits <= 128u64 {
+        let left = a.octets()
+        let right = b.octets()
+        let full = bits / 8u64
+        for i in 0u64..full {
+            if left[i] != right[i] { return false }
+        }
+        let rem = bits % 8u64
+        if rem == 0u64 { return true }
+        let shift = (8u64 - rem).to_u8()
+        return (left[full] >> shift) == (right[full] >> shift)
+    }
+    false
+}
+
+priv fn web_proxy_bypass(host: str, rules: str) -> bool {
+    let name = trim_suffix(trim_prefix(trim_suffix(ascii_lower(host), "."), "["), "]")
+    for raw in rules.split(",") {
+        let rule = ascii_lower(raw.trim())
+        if rule == "*" { return true }
+        if split_once(rule, "/") is .Some((network, width)) {
+            let bits = std.num.parse_u64(width) ?? 129u64
+            if web_proxy_ip_match(name, network, bits) { return true }
+            continue
+        }
+        let suffix = trim_suffix(trim_prefix(trim_prefix(trim_suffix(rule, "]"), "["), "."), ".")
+        if !suffix.is_empty() && (name == suffix || name.ends_with(".$suffix")) { return true }
+        // URL parsing already canonicalizes IPv4 literals; IPv6 has equivalent spellings.
+        if web_proxy_ip_match(name, suffix, 128u64) { return true }
+    }
+    false
+}
+
+priv fn web_proxy(url: str) -> str needs { std.sys.Env } fails { MiniError } {
+    let parsed = try { std.url.parse(url)? } catch { std.Malformed { .. } => return "" }
+    if web_proxy_bypass(parsed.host, web_proxy_env("no_proxy", "NO_PROXY")) { return "" }
+    let proxy = if parsed.scheme == "https" {
+        web_proxy_env("https_proxy", "HTTPS_PROXY")
+    } else if parsed.scheme == "http" {
+        // Do not turn an inbound CGI Proxy header into an outbound proxy setting.
+        if std.sys.Env.var("REQUEST_METHOD").is_some() {
+            std.sys.Env.var_non_empty("http_proxy") ?? ""
+        } else {
+            web_proxy_env("http_proxy", "HTTP_PROXY")
+        }
+    } else {
+        return ""
+    }
+    let selected = if proxy.is_empty() { web_proxy_env("all_proxy", "ALL_PROXY") } else { proxy }
+    if selected.is_empty() { return "" }
+    if (try http.parse_url(url)).is_err() { fail err_msg("invalid URL for proxy transport") }
+    let host = trim_suffix(trim_prefix(trim_suffix(parsed.host, "."), "["), "]")
+    if host == "localhost" || host.ends_with(".localhost") || http.is_private(host) {
+        fail err_msg("proxy target is not a public address")
+    }
+    selected
+}
+
+priv fn web_proxy_reply(raw: [u8], limit: u64) -> HttpBytes fails { MiniError } {
+    let at = 0u64
+    loop {
+        let head = try { http.parse_reply_head(raw[at..raw.len], false)? } catch {
+            http.BadReply { .. } => fail err_msg("invalid HTTP response from proxy transport")
+        }
+        at += head.body_start
+        if head.status < 200u16 && head.status != 101u16 { continue }
+        let content_type = ""
+        let location = ""
+        for line in head.headers.lines() {
+            let colon = (try line.find(":")).ok() ?? line.len()
+            let name: view str = line[0..colon]
+            if colon < line.len() {
+                let field: view str = line[colon + 1u64..line.len()]
+                if content_type.is_empty() && std.text.eq_ignore_ascii_case(name, "Content-Type") {
+                    content_type = field.trim()
+                } else if location.is_empty() && std.text.eq_ignore_ascii_case(name, "Location") {
+                    location = field.trim()
+                }
+            }
+        }
+        let size = std.num.min(raw.len - at, limit)
+        return HttpBytes { status: head.status, content_type, location, body: raw[at..at + size].to_vec() }
+    }
+}
+
+priv fn web_proxy_open(url: str, proxy: str, timeout_ms: u64, limit: u64) -> HttpBytes needs {
+    std.sys.Process,
+} fails { MiniError } {
+    let secs = timeout_ms / 1000u64
+    let ms = timeout_ms % 1000u64 + 1000u64
+    let frac = "$ms"
+    let timeout = "$secs.${frac[1..4]}"
+    // curl handles CONNECT and TLS verification. Keep credentials off argv,
+    // ignore user curlrc files, and don't expose curl's raw diagnostics.
+    let parsed = try { std.url.parse(url)? } catch { std.Malformed { .. } => fail err_msg("invalid URL for proxy transport") }
+    let cmd = std.sys.command("curl")
+    cmd.args = ["--disable", "--silent", "--globoff", "--http1.1", "--proto", "=http,https",
+        "--include", "--suppress-connect-headers", "--connect-timeout", timeout.clone(),
+        "--max-time", timeout, "--user-agent", "bmini/$VERSION", "--url", parsed.href()]
+    // Like the direct client, don't accept an alternate trust store from the environment.
+    cmd.env = .Some(["all_proxy=$proxy"])
+    cmd.stderr = .Null
+    cmd.timeout_ns = (timeout_ms + 1_000u64) * 1_000_000u64
+    let got = try { std.sys.run_bytes(cmd, limit + http.MAX_REPLY_HEAD)? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { fail err_msg("proxy transport requires curl on PATH") }
+            if kind is .TimedOut { fail err_msg("proxy request timed out") }
+            fail err_msg("could not run curl for proxy transport")
+        }
+    }
+    if !got.truncated && got.status != (.Code { code: 0u8 }) {
+        if got.status == (.Code { code: 28u8 }) { fail err_msg("proxy request timed out") }
+        fail err_msg("proxy request failed")
+    }
+    let reply = web_proxy_reply(got.stdout.view_of(), limit)?
+    if got.truncated && reply.body.len() < limit {
+        fail err_msg("proxy response headers exceed capture budget")
+    }
+    reply
+}

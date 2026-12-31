@@ -506,9 +506,13 @@ priv fn http_open_once(url: str, timeout_ms: u64, limit: u64) -> HttpBytes needs
 
 /// Fetches a URL (following redirects) into memory, truncating the body at `limit` bytes.
 pub fn http_get_bytes(url: str, timeout_ms: u64, limit: u64) -> HttpBytes needs { http.Client } fails { MiniError } {
+    http_follow(url, { cur => try http_open_once(cur, timeout_ms, limit) })?
+}
+
+priv fn http_follow(url: str, open: |str| -> Result<HttpBytes, MiniError>) -> HttpBytes fails { MiniError } {
     let start = normalize_url(url)
     loop (cur: str = start, hops: u32 = 0u32) {
-        let resp = http_open_once(cur, timeout_ms, limit)?
+        let resp = open(cur)?
         if is_redirect_status(resp.status) && !resp.location.is_empty() && hops < 10u32 {
             let next = resolve_redirect(cur, resp.location)
             continue(next, hops + 1u32)
@@ -522,24 +526,28 @@ pub fn http_get_nofollow(url: str, timeout_ms: u64, limit: u64) -> HttpBytes nee
     http_open_once(normalize_url(url), timeout_ms, limit)?
 }
 
-/// Fetches a URL with a timeout and byte cap, returning status, content type and decoded text.
-pub fn http_get_text(url: str, timeout_ms: u64, limit: u64) -> HttpText needs { http.Client } fails { MiniError } {
-    let resp = http_get_bytes(url, timeout_ms, limit)?
-    HttpText {
-        status: resp.status,
-        content_type: resp.content_type,
-        body: std.text.from_utf8_lossy(resp.body.view_of()),
-    }
+/// Fetches text for the web tools, applying proxy selection on each redirect.
+priv fn web_get_text(url: str, timeout_ms: u64, limit: u64) -> HttpText needs {
+    http.Client, std.sys.Env, std.sys.Process,
+} fails { MiniError } {
+    let resp = http_follow(url, { cur =>
+        match try web_proxy(cur) {
+            .Ok(proxy) => if proxy.is_empty() { try http_open_once(cur, timeout_ms, limit) }
+                          else { try web_proxy_open(cur, proxy, timeout_ms, limit) },
+            .Err(e) => .Err(e),
+        }
+    })?
+    HttpText { status: resp.status, content_type: resp.content_type, body: std.text.from_utf8_lossy(resp.body.view_of()) }
 }
 
 /// Searches the web with DuckDuckGo HTML search and returns formatted results.
-pub fn tool_search(args: std.json.Value) -> str needs { http.Client } {
+pub fn tool_search(args: std.json.Value) -> str needs { http.Client, std.sys.Env, std.sys.Process } {
     let query = j_get_str(args, "query")
     let encoded = ""
     std.url.encode_form(mut encoded, query)
     let u = "https://html.duckduckgo.com/html/?q=$encoded"
     let fetched = try {
-        http_get_text(u, 20_000u64, 1_048_576u64)?
+        web_get_text(u, 20_000u64, 1_048_576u64)?
     } catch {
         err => return "error: ${err.text()}"
     }
@@ -553,10 +561,10 @@ pub fn tool_search(args: std.json.Value) -> str needs { http.Client } {
 }
 
 /// Fetches a URL and returns readable plain text (HTML is converted to text).
-pub fn tool_fetch(args: std.json.Value) -> str needs { http.Client } {
+pub fn tool_fetch(args: std.json.Value) -> str needs { http.Client, std.sys.Env, std.sys.Process } {
     let url = j_get_str(args, "url")
     let fetched = try {
-        http_get_text(url, 30_000u64, 2_097_152u64)?
+        web_get_text(url, 30_000u64, 2_097_152u64)?
     } catch {
         err => return "error: ${err.text()}"
     }
