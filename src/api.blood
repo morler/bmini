@@ -200,8 +200,13 @@ priv fn chat_sse_process_line(
                                                 continue
                                             }
                                             let idx: u64 = idx_i.to_u64()
-                                            while st.result.calls.len() <= idx {
-                                                st.result.calls.push(Call { id: "", name: "", args: "" })
+                                            if st.result.calls.len() <= idx {
+                                                // Bound the reservation by the batch, not an untrusted sparse index.
+                                                let missing = idx - st.result.calls.len() + 1
+                                                st.result.calls.reserve(std.num.min(missing, tool_calls.len() - j))
+                                                while st.result.calls.len() <= idx {
+                                                    st.result.calls.push(Call { id: "", name: "", args: "" })
+                                                }
                                             }
                                             let id: str = api_get_str(tc, "id")
                                             if !id.is_empty() {

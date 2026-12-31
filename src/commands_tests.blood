@@ -16,7 +16,7 @@ priv fn cmd_t_assistant(content: str) -> std.json.Value {
 
 priv fn cmd_t_write_config(content: str) -> () needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let p = cfg_path()
-    std.sys.Fs.make_dir_all(path_dir(p.clone()))?
+    std.sys.Fs.make_dir_all(path_dir(p))?
     std.sys.Fs.write(p, std.bytes.of_str(content))?
 }
 
@@ -168,7 +168,7 @@ test "slash model id completion and picker" {
             cmd_t_model("deepseek/deepseek-chat", ["low", "high"]),
         ])
         let args = cmd_slash_args("/model", app0.clone())
-        assert cmd_t_contains(args.clone(), "openrouter/deepseek/deepseek-chat")
+        assert cmd_t_contains(args, "openrouter/deepseek/deepseek-chat")
         assert !cmd_t_contains(args, "deepseek/deepseek-chat")
 
         let app = app0.clone()
@@ -722,8 +722,8 @@ test "logout current key file and env fallback" {
         std.sys.Env.Test.set("HOME", "/home/u")
         cmd_t_write_config("[opencode]\nurl=http://one.test\nkey=stored\n")?
         let key_path = path_join(home_dir(), ".config/bmini/key")
-        std.sys.Fs.make_dir_all(path_dir(key_path.clone()))?
-        std.sys.Fs.write(key_path.clone(), std.bytes.of_str("file-key\n"))?
+        std.sys.Fs.make_dir_all(path_dir(key_path))?
+        std.sys.Fs.write(key_path, std.bytes.of_str("file-key\n"))?
         let app = AppState {
             cfg: Config {
                 provider: "opencode",
@@ -867,7 +867,7 @@ test "copy and export commands" {
         let _ = cmd_exec(mut app, mut sess, mut history, "/copy")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("copied")
 
-        save_session(mut sess, history.clone())
+        save_session(mut sess, history)
         std.sys.Stdio.Capture.clear_stderr()
         let _ = cmd_exec(mut app, mut sess, mut history, "/export out.md")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("out.md")
@@ -1023,7 +1023,7 @@ test "session status and settings picker" {
         ])
         let sess = SessionState {}
         let history: Vec<std.json.Value> = [cmd_t_user("hi")]
-        set_session_name(mut sess, "mysess", history.clone())
+        set_session_name(mut sess, "mysess", history)
         let _ = cmd_exec(mut app, mut sess, mut history, "/status")
         let err = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("provider: opencode")
@@ -1061,7 +1061,7 @@ test "session new keeps old file and name" {
         }
         let sess = SessionState {}
         let history: Vec<std.json.Value> = [cmd_t_user("old message")]
-        save_session(mut sess, history.clone())
+        save_session(mut sess, history)
         let old_id = session_current_id(mut sess)
         let old_path = cmd_session_path(mut sess)
         app.stats = Usage { input: 99, output: 0, cached: 0, last_input: 88 }
@@ -1076,7 +1076,7 @@ test "session new keeps old file and name" {
         assert std.sys.Fs.exists(old_path)?
 
         history.push(cmd_t_user("new message"))
-        save_session(mut sess, history.clone())
+        save_session(mut sess, history)
         let new_id = session_current_id(mut sess)
         assert !new_id.is_empty() && new_id != old_id
         let got = load_latest_session(mut sess)
@@ -1201,7 +1201,7 @@ test "session resume fork and clone" {
         let app = AppState {}
         let sess = SessionState {}
         let history: Vec<std.json.Value> = [cmd_t_user("copy me")]
-        save_session(mut sess, history.clone())
+        save_session(mut sess, history)
         let old_id = session_current_id(mut sess)
         let old_path = cmd_session_path(mut sess)
         let _ = cmd_exec(mut app, mut sess, mut history, "/clone")
@@ -1300,7 +1300,7 @@ test "skills list activate clear trust and prompt" {
     } {
         std.sys.Env.Test.set("HOME", "/home/u")
         let sk_path = "/home/u/.mini/skills/review/SKILL.md"
-        std.sys.Fs.make_dir_all(path_dir(sk_path.clone()))?
+        std.sys.Fs.make_dir_all(path_dir(sk_path))?
         std.sys.Fs.write(
             sk_path,
             std.bytes.of_str("---\nname: review\ndescription: Review code\n---\ncheck it\n"),

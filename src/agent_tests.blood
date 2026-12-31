@@ -505,9 +505,9 @@ test "TestSaveCut" {
         let rest = got[i + marker.len()..got.len()]
         let j = rest.find("]…")?
         let path = rest[0..j].clone()
-        assert path_dir(path.clone()) == "/tmp/save-cut"
-        assert path_base(path.clone()).starts_with("bmini-")
-        assert path_base(path.clone()).ends_with(".txt")
+        assert path_dir(path) == "/tmp/save-cut"
+        assert path_base(path).starts_with("bmini-")
+        assert path_base(path).ends_with(".txt")
         assert std.sys.Fs.read_text(path)? == long
         let clipped = save_cut(long, 20u64)
         assert clipped.contains("…[80 bytes cut; full output in ")
@@ -542,7 +542,7 @@ test "TestRunCallSavesCutOutput" {
         let app = AppState {}
         let script = "seq 1 20000 | sed 's/^/line-/'"
         let args = j_obj([("command", j_str(script))])
-        let full = tool_bash(args.clone(), 0i64)?
+        let full = tool_bash(args, 0i64)?
         assert full.len() > 30000u64
         let mgr = McpManager {}
         let got = run_call(mut app, mut mgr, Call { name: "bash", args: j_encode(args) }, true)
@@ -552,7 +552,7 @@ test "TestRunCallSavesCutOutput" {
         let rest = got[i + marker.len()..got.len()]
         let j = rest.find("]…")?
         let path = rest[0..j].clone()
-        let data = std.sys.Fs.read_text(path.clone())?
+        let data = std.sys.Fs.read_text(path)?
         assert data == full
         std.sys.Fs.remove(path)?
     }

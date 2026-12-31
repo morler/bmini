@@ -1,5 +1,3 @@
 {
-  "allow": [
-    "redundant_self_copy"
-  ]
+  "allow": []
 }

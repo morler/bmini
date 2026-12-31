@@ -62,7 +62,7 @@ pub fn cmd_err(err: MiniError) needs { std.sys.Stdio } {
 
 /// Print the two-line first-run notice when no credentials are set.
 pub fn cmd_welcome(cfg: Config) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let oauth = if find_provider(cfg.provider.clone()) is .Some(p) {
+    let oauth = if find_provider(cfg.provider) is .Some(p) {
         p.oauth
     } else {
         false
@@ -192,7 +192,7 @@ pub fn cmd_slash_args(command: str, app: AppState) -> Vec<str> needs { std.sys.E
     if cmd == "/model" {
         let cfg = app.cfg.clone()
         let out: Vec<str> = []
-        for id in model_cached_ids(cfg.clone(), app.model_cache.clone()) {
+        for id in model_cached_ids(cfg, app.model_cache) {
             if id.contains("/") {
                 out.push("${cfg.provider}/${id}")
             } else {
@@ -205,7 +205,7 @@ pub fn cmd_slash_args(command: str, app: AppState) -> Vec<str> needs { std.sys.E
         return out
     }
     if cmd == "/thinking" || cmd == "/effort" {
-        return model_levels(app.cfg.clone(), app.model_cache.clone())
+        return model_levels(app.cfg, app.model_cache)
     }
     if cmd == "/reasoning" || cmd == "/show-thinking" {
         return ["on", "off"]
@@ -213,7 +213,7 @@ pub fn cmd_slash_args(command: str, app: AppState) -> Vec<str> needs { std.sys.E
     if cmd == "/skills" {
         let cwd = current_dir()
         let out: Vec<str> = []
-        for sk in discover_skills(cwd.clone(), is_project_trusted(cwd.clone())) {
+        for sk in discover_skills(cwd, is_project_trusted(cwd)) {
             out.push(sk.name.clone())
         }
         out.push("list")
@@ -339,7 +339,7 @@ priv fn cmd_pick(
     width: u64,
 ) -> Option<u64> needs { std.sys.Stdio } {
     let st = pick_initial(
-        items.clone(),
+        items,
         PickOpts {
             title: title.clone(),
             width: width.to_i64(),
@@ -348,8 +348,8 @@ priv fn cmd_pick(
         },
     )
     let rows: u64 = 0
-    let first_lines = pick_frame(title.clone(), items.clone(), st.clone(), width.to_i64())
-    cmd_write_out(pick_paint(true, 0, first_lines.clone()))
+    let first_lines = pick_frame(title, items, st, width.to_i64())
+    cmd_write_out(pick_paint(true, 0, first_lines))
     rows = first_lines.len()
     let done = false
     while !done {
@@ -364,7 +364,7 @@ priv fn cmd_pick(
             }
             PickAction.Redraw => {
                 let lines = pick_frame(title, items, st, width.to_i64())
-                cmd_write_out(pick_paint(false, rows, lines.clone()))
+                cmd_write_out(pick_paint(false, rows, lines))
                 rows = lines.len()
             }
         }
@@ -492,7 +492,7 @@ priv fn cmd_ref_has_level(ref: str) -> bool needs { std.sys.Env, std.sys.Fs } {
             rest = rv.to_owned()
         }
     }
-    if rfind_byte(rest.clone(), 58u8) is .Some(j) {
+    if rfind_byte(rest, 58u8) is .Some(j) {
         let lv: view str = rest[j + 1..rest.len()]
         if think_is_level(lv.to_owned()) {
             return true
@@ -523,7 +523,7 @@ priv fn cmd_apply_model(mut app: AppState, ref: str) -> bool needs {
     let trimmed = std.text.trim(ref)
     let prov_name = old.provider.clone()
     let rest = trimmed.clone()
-    if cmd_find_byte(trimmed.clone(), 47u8) is .Some(i) {
+    if cmd_find_byte(trimmed, 47u8) is .Some(i) {
         let pv: view str = trimmed[0..i]
         if find_provider(pv.to_owned()) is .Some(found) {
             prov_name = found.name.clone()
@@ -531,7 +531,7 @@ priv fn cmd_apply_model(mut app: AppState, ref: str) -> bool needs {
             rest = rv.to_owned()
         }
     }
-    if rfind_byte(rest.clone(), 58u8) is .Some(j) {
+    if rfind_byte(rest, 58u8) is .Some(j) {
         let lv: view str = rest[j + 1..rest.len()]
         let lvl = lv.to_owned()
         if think_is_level(lvl) {
@@ -541,25 +541,25 @@ priv fn cmd_apply_model(mut app: AppState, ref: str) -> bool needs {
     }
     let target_model = rest.clone()
     if target_model.is_empty() {
-        if find_provider(prov_name.clone()) is .Some(found) {
+        if find_provider(prov_name) is .Some(found) {
             if !found.model.is_empty() {
                 target_model = found.model.clone()
             } else {
-                target_model = model_default(prov_name.clone())
+                target_model = model_default(prov_name)
             }
         } else {
-            target_model = model_default(prov_name.clone())
+            target_model = model_default(prov_name)
         }
     }
     let preview = old.clone()
     preview.provider = prov_name.clone()
     preview.model = target_model.clone()
-    if find_provider(prov_name.clone()) is .Some(found) {
+    if find_provider(prov_name) is .Some(found) {
         if !found.url.is_empty() {
             preview.base_url = found.url.clone()
         }
     }
-    let used_levels: Vec<str> = model_cached_levels(preview, app.model_cache.clone()) ?? []
+    let used_levels: Vec<str> = model_cached_levels(preview, app.model_cache) ?? []
     let patched = app.model_cache.clone()
     let patched_models: Vec<ModelInfo> = [
         ModelInfo { id: old.model.clone(), name: "", levels: used_levels },
@@ -594,9 +594,9 @@ priv fn cmd_fetch_models(mut app: AppState, c: Config) -> (Vec<ModelInfo>, Optio
 } {
     let cfg = c.clone()
     let account = ""
-    if prov_builtin(cfg.provider.clone()) is .Some(p) {
+    if prov_builtin(cfg.provider) is .Some(p) {
         let res: Result<(str, str), MiniError> = try {
-            Result.Ok(oauth_ensure_token(p.clone(), cfg.clone(), false)?)
+            Result.Ok(oauth_ensure_token(p, cfg, false)?)
         } catch {
             e => Result.Err(e)
         }
@@ -607,9 +607,9 @@ priv fn cmd_fetch_models(mut app: AppState, c: Config) -> (Vec<ModelInfo>, Optio
             }
             .Err(e) => {
                 if cfg.provider == "clinepass" {
-                    let fb = fallback_models(cfg.clone())
+                    let fb = fallback_models(cfg)
                     if !fb.is_empty() {
-                        app.model_cache.insert(model_cache_key(cfg.clone()), fb.clone())
+                        app.model_cache.insert(model_cache_key(cfg), fb.clone())
                         return (fb, .None)
                     }
                 }
@@ -636,7 +636,7 @@ priv fn cmd_model_note(m: ModelInfo) -> str {
         parts.push(m.name.clone())
     }
     if !m.levels.is_empty() {
-        parts.push(std.text.join(m.levels.clone(), " "))
+        parts.push(std.text.join(m.levels, " "))
     }
     std.text.join(parts, " · ")
 }
@@ -652,7 +652,7 @@ priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Confi
 } {
     let active = active_cfg.clone()
     while true {
-        let (models0, ferr) = cmd_fetch_models(mut app, active.clone())
+        let (models0, ferr) = cmd_fetch_models(mut app, active)
         let models = models0.clone()
         if ferr is .Some(e) {
             cmd_err(e)
@@ -667,7 +667,7 @@ priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Confi
         let current: i64 = -1
         for i in 0..models.len() {
             let m = models[i].clone()
-            items.push(PickItem { label: m.id.clone(), note: cmd_model_note(m.clone()) })
+            items.push(PickItem { label: m.id.clone(), note: cmd_model_note(m) })
             if m.id == active.model {
                 current = i.to_i64()
             }
@@ -682,7 +682,7 @@ priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Confi
             if !p.label.is_empty() {
                 note = p.label.clone()
             }
-            if p.needs_key && provider_key_live(p.clone()) == "" {
+            if p.needs_key && provider_key_live(p) == "" {
                 if p.oauth {
                     note.push(" · not signed in")
                 } else {
@@ -699,7 +699,7 @@ priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Confi
             "model for ${active.provider}",
             items,
             current,
-            cmd_width(app.clone()),
+            cmd_width(app),
         )
         if picked is .None {
             return false
@@ -711,33 +711,33 @@ priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Confi
             return true
         }
         let p: Provider = others[idx - models.len()].clone()
-        if p.needs_key && provider_key_live(p.clone()) == "" {
+        if p.needs_key && provider_key_live(p) == "" {
             if p.oauth {
-                if !cmd_login_oauth(mut app, mut input, p.clone()) {
+                if !cmd_login_oauth(mut app, mut input, p) {
                     return false
                 }
             } else {
                 let res = cmd_read_secret(mut input, "API key for ${p.name}: ")
-                let key = std.text.trim(res.secret.clone())
+                let key = std.text.trim(res.secret)
                 if !res.ok || key.is_empty() {
                     return false
                 }
                 p.key = key
-                if !cmd_login_save(mut app, p.clone()) {
+                if !cmd_login_save(mut app, p) {
                     return false
                 }
             }
         }
-        if find_provider(p.name.clone()) is .Some(np) {
+        if find_provider(p.name) is .Some(np) {
             p = np
         }
         active = app.cfg.clone()
         active.provider = p.name.clone()
         active.base_url = p.url.clone()
-        active.key = provider_key_live(p.clone())
+        active.key = provider_key_live(p)
         active.model = p.model.clone()
         if active.model.is_empty() {
-            active.model = model_default(p.name.clone())
+            active.model = model_default(p.name)
         }
     }
     false
@@ -790,11 +790,11 @@ priv fn cmd_thinking(
         cmd_print_err("thinking: ${app.cfg.effort}")
         return
     }
-    if model_cached_levels(app.cfg.clone(), app.model_cache.clone()) is .None {
+    if model_cached_levels(app.cfg, app.model_cache) is .None {
         let c = app.cfg.clone()
         let _ = cmd_fetch_models(mut app, c)
     }
-    let levels = model_levels(app.cfg.clone(), app.model_cache.clone())
+    let levels = model_levels(app.cfg, app.model_cache)
     let items: Vec<PickItem> = []
     let current: i64 = 0
     let effort = think_normalize(app.cfg.effort)
@@ -810,7 +810,7 @@ priv fn cmd_thinking(
         "thinking level",
         items,
         current,
-        cmd_width(app.clone()),
+        cmd_width(app),
     )
     if picked is .None {
         return
@@ -845,7 +845,7 @@ priv fn cmd_oauth_verify(mut app: AppState, p: Provider) needs {
     let c = Config {
         provider: p.name.clone(),
         base_url: p.url.clone(),
-        key: provider_key_live(p.clone()),
+        key: provider_key_live(p),
         model: "",
         effort: "high",
         session: "",
@@ -867,7 +867,7 @@ priv fn cmd_login_save(mut app: AppState, p: Provider) -> bool needs {
     http.Client,
 } {
     let saved: Result<(), MiniError> = try {
-        save_provider(p.clone())?
+        save_provider(p)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -879,7 +879,7 @@ priv fn cmd_login_save(mut app: AppState, p: Provider) -> bool needs {
     let c = Config {
         provider: p.name.clone(),
         base_url: p.url.clone(),
-        key: provider_key_live(p.clone()),
+        key: provider_key_live(p),
         model: "",
         effort: "high",
         session: "",
@@ -906,8 +906,8 @@ priv fn cmd_login_oauth(
     std.sys.Net,
     http.Client,
 } {
-    if oauth_external_token(p.name.clone()) is .Some(pair) {
-        if !oauth_has_saved_token(p.name.clone()) {
+    if oauth_external_token(p.name) is .Some(pair) {
+        if !oauth_has_saved_token(p.name) {
             let ext_tok = pair.0.clone()
             let ext_path = pair.1.clone()
             let items: Vec<PickItem> = [
@@ -922,7 +922,7 @@ priv fn cmd_login_oauth(
                 "${p.label} sign-in",
                 items,
                 0,
-                cmd_width(app.clone()),
+                cmd_width(app),
             )
             if picked is .None {
                 return false
@@ -930,7 +930,7 @@ priv fn cmd_login_oauth(
             let idx = picked ?? 0u64
             if idx == 0 {
                 let save_res: Result<(), MiniError> = try {
-                    oauth_save_token(p.name.clone(), ext_tok)?
+                    oauth_save_token(p.name, ext_tok)?
                     Result.Ok(())
                 } catch {
                     e => Result.Err(e)
@@ -939,7 +939,7 @@ priv fn cmd_login_oauth(
                     cmd_err(e)
                     return false
                 }
-                cmd_oauth_verify(mut app, p.clone())
+                cmd_oauth_verify(mut app, p)
                 return true
             }
         }
@@ -987,7 +987,7 @@ priv fn cmd_login_oauth(
         }
     }
     let save_res: Result<(), MiniError> = try {
-        oauth_save_token(p.name.clone(), tok)?
+        oauth_save_token(p.name, tok)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -996,7 +996,7 @@ priv fn cmd_login_oauth(
         cmd_err(e)
         return false
     }
-    cmd_oauth_verify(mut app, p.clone())
+    cmd_oauth_verify(mut app, p)
     true
 }
 
@@ -1016,8 +1016,8 @@ priv fn cmd_make_current(mut app: AppState, mut input: CmdInput, p: Provider) ne
     let active = app.cfg.clone()
     active.provider = p.name.clone()
     active.base_url = p.url.clone()
-    active.key = provider_key_live(p.clone())
-    active.model = model_default(p.name.clone())
+    active.key = provider_key_live(p)
+    active.model = model_default(p.name)
     let _ = cmd_model_pick(mut app, mut input, active)
 }
 
@@ -1036,10 +1036,10 @@ priv fn cmd_login_provider(
 } {
     let p = p0.clone()
     if p.oauth {
-        if !cmd_login_oauth(mut app, mut input, p.clone()) {
+        if !cmd_login_oauth(mut app, mut input, p) {
             return false
         }
-        if find_provider(p.name.clone()) is .Some(np) {
+        if find_provider(p.name) is .Some(np) {
             p = np
         }
         cmd_make_current(mut app, mut input, p)
@@ -1050,16 +1050,16 @@ priv fn cmd_login_provider(
         prompt = "API key for ${p.name} (optional, Enter to skip): "
     }
     let res = cmd_read_secret(mut input, prompt)
-    let key = std.text.trim(res.secret.clone())
+    let key = std.text.trim(res.secret)
     if !res.ok || (key.is_empty() && p.needs_key) {
         return false
     }
     if !key.is_empty() {
         p.key = key
-        if !cmd_login_save(mut app, p.clone()) {
+        if !cmd_login_save(mut app, p) {
             return false
         }
-        if find_provider(p.name.clone()) is .Some(np) {
+        if find_provider(p.name) is .Some(np) {
             p = np
         }
     }
@@ -1081,7 +1081,7 @@ priv fn cmd_login_custom(mut app: AppState, mut input: CmdInput) -> bool needs {
         return false
     }
     let name = std.text.trim(name_opt ?? "")
-    if !prov_valid_name(name.clone()) {
+    if !prov_valid_name(name) {
         cmd_err(err_msg("invalid provider name \"${name}\" (use lower-case letters, digits, - and _)"))
         return false
     }
@@ -1103,12 +1103,12 @@ priv fn cmd_login_custom(mut app: AppState, mut input: CmdInput) -> bool needs {
     if !key_res.ok {
         return false
     }
-    let key = std.text.trim(key_res.secret.clone())
+    let key = std.text.trim(key_res.secret)
     let p = Provider { name: name.clone(), url: url.clone(), key: key.clone() }
-    if !cmd_login_save(mut app, p.clone()) {
+    if !cmd_login_save(mut app, p) {
         return false
     }
-    if find_provider(name.clone()) is .Some(np) {
+    if find_provider(name) is .Some(np) {
         p = np
     }
     cmd_make_current(mut app, mut input, p)
@@ -1129,7 +1129,7 @@ priv fn cmd_login(
     http.Client,
 } {
     if !arg.is_empty() {
-        if find_provider(arg.clone()) is .Some(p) {
+        if find_provider(arg) is .Some(p) {
             let _ = cmd_login_provider(mut app, mut input, p)
         } else {
             cmd_err(err_msg("unknown provider ${arg}"))
@@ -1150,14 +1150,14 @@ priv fn cmd_login(
         }
         let status = "no key needed"
         if p.oauth {
-            if provider_key_live(p.clone()) != "" {
+            if provider_key_live(p) != "" {
                 status = "OAuth · signed in"
             } else {
                 status = "OAuth · not signed in"
             }
         } else {
             status = "no key needed"
-            if provider_key_live(p.clone()) != "" {
+            if provider_key_live(p) != "" {
                 status = "key set"
             } else if p.needs_key {
                 status = "no key"
@@ -1174,7 +1174,7 @@ priv fn cmd_login(
         "provider login",
         items,
         current,
-        cmd_width(app.clone()),
+        cmd_width(app),
     )
     if picked is .None {
         return
@@ -1193,14 +1193,14 @@ priv fn cmd_logout_name(mut app: AppState, name: str) -> () needs {
     std.sys.Random,
     std.sys.Stdio,
 } {
-    if find_provider(name.clone()) is .None {
+    if find_provider(name) is .None {
         cmd_err(err_msg("unknown provider ${name}"))
         return
     }
-    let p = find_provider(name.clone()) ?? Provider {}
+    let p = find_provider(name) ?? Provider {}
     let had = !p.key.is_empty()
     let rm_res: Result<(), MiniError> = try {
-        remove_provider_key(name.clone())?
+        remove_provider_key(name)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1211,7 +1211,7 @@ priv fn cmd_logout_name(mut app: AppState, name: str) -> () needs {
     }
     if p.oauth || p.name == "clinepass" {
         let del_res: Result<bool, MiniError> = try {
-            Result.Ok(oauth_delete_token(name.clone())?)
+            Result.Ok(oauth_delete_token(name)?)
         } catch {
             e => Result.Err(e)
         }
@@ -1237,15 +1237,15 @@ priv fn cmd_logout_name(mut app: AppState, name: str) -> () needs {
     if name != app.cfg.provider {
         return
     }
-    if find_provider(name.clone()) is .Some(np) {
+    if find_provider(name) is .Some(np) {
         p = np
     } else {
         p.key = ""
     }
-    app.cfg.key = provider_key_live(p.clone())
+    app.cfg.key = provider_key_live(p)
     if !app.cfg.key.is_empty() {
         if p.oauth || p.name == "clinepass" {
-            if oauth_external_token(name.clone()) is .Some(pair) {
+            if oauth_external_token(name) is .Some(pair) {
                 cmd_print_err("credentials for ${name} still come from ${pair.1}")
                 return
             }
@@ -1272,7 +1272,7 @@ priv fn cmd_logout(
     let names: Vec<str> = []
     let current: i64 = -1
     for p in providers() {
-        if !provider_has_saved_auth_live(p.clone()) {
+        if !provider_has_saved_auth_live(p) {
             continue
         }
         if p.name == app.cfg.provider {
@@ -1294,7 +1294,7 @@ priv fn cmd_logout(
         "log out of a provider",
         items,
         current,
-        cmd_width(app.clone()),
+        cmd_width(app),
     )
     if picked is .None {
         return
@@ -1321,7 +1321,7 @@ priv fn cmd_settings(mut app: AppState, mut input: CmdInput) -> () needs {
         let code = if app.code_mode { "on" } else { "off" }
         let reason = if app.ui.show_reasoning { "on" } else { "off" }
         let login_note = app.cfg.provider.clone()
-        if find_provider(app.cfg.provider.clone()) is .Some(p) {
+        if find_provider(app.cfg.provider) is .Some(p) {
             if p.needs_key && app.cfg.key == "" {
                 if p.oauth {
                     login_note.push(" · not signed in")
@@ -1337,7 +1337,7 @@ priv fn cmd_settings(mut app: AppState, mut input: CmdInput) -> () needs {
             PickItem { label: "codemode", note: code.clone() },
             PickItem { label: "show thinking", note: "${reason} · reasoning" },
         ]
-        let picked = cmd_pick(mut input, "settings", items, sel, cmd_width(app.clone()))
+        let picked = cmd_pick(mut input, "settings", items, sel, cmd_width(app))
         if picked is .None {
             return
         }
@@ -1373,10 +1373,10 @@ pub fn cmd_check_trust(mut app: AppState, mut input: CmdInput) -> bool needs {
     if cwd.is_empty() {
         return true
     }
-    if is_dir_trusted(cwd.clone()) {
+    if is_dir_trusted(cwd) {
         return true
     }
-    let root = trust_root(cwd.clone())
+    let root = trust_root(cwd)
     cmd_print_err("Do you trust the files in this folder?\n  ${root}")
     cmd_print_err(ansi_dim("bmini will load project instructions and skills from .bmini, .mini and .agents here."))
     let items: Vec<PickItem> = [
@@ -1389,7 +1389,7 @@ pub fn cmd_check_trust(mut app: AppState, mut input: CmdInput) -> bool needs {
         "trust folder",
         items,
         0,
-        cmd_width(app.clone()),
+        cmd_width(app),
     )
     if picked is .None {
         app.system_prompt_cache = .None
@@ -1437,7 +1437,7 @@ priv fn cmd_skills(
     }
     if rest == "trust" {
         let res: Result<(), MiniError> = try {
-            trust_project(cwd.clone())?
+            trust_project(cwd)?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -1447,13 +1447,13 @@ priv fn cmd_skills(
             return CmdOutcome.Handled
         }
         app.system_prompt_cache = .None
-        let proj = project_only_skills(cwd.clone())
+        let proj = project_only_skills(cwd)
         cmd_print_err("trusted ${trust_root(cwd)} (${proj.len()} project skills)")
         return CmdOutcome.Handled
     }
     if rest == "untrust" {
         let res: Result<(), MiniError> = try {
-            untrust_project(cwd.clone())?
+            untrust_project(cwd)?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -1467,13 +1467,13 @@ priv fn cmd_skills(
         return CmdOutcome.Handled
     }
     if rest == "list" {
-        let skills = discover_skills(cwd.clone(), is_project_trusted(cwd.clone()))
+        let skills = discover_skills(cwd, is_project_trusted(cwd))
         if skills.is_empty() {
             cmd_print_err("no skills found in .bmini/skills, .mini/skills, .agents/skills, or ~/.config/bmini/skills")
         } else {
             for sk in skills {
                 let tag = sk.source.clone()
-                if skill_is_active_state(app.clone(), sk.name.clone()) {
+                if skill_is_active_state(app, sk.name) {
                     tag.push(" · active")
                 }
                 if !sk.desc.is_empty() {
@@ -1483,8 +1483,8 @@ priv fn cmd_skills(
                 }
             }
         }
-        if !is_project_trusted(cwd.clone()) {
-            let proj = project_only_skills(cwd.clone())
+        if !is_project_trusted(cwd) {
+            let proj = project_only_skills(cwd)
             if !proj.is_empty() {
                 cmd_print_err("note: ${proj.len()} project skills in .bmini/.mini/.agents skipped (folder not trusted; run /skills trust)")
             }
@@ -1494,7 +1494,7 @@ priv fn cmd_skills(
     if rest.starts_with("off ") {
         let nv: view str = rest[4..rest.len()]
         let name = std.text.trim(nv)
-        if skill_deactivate_state(mut app, name.clone()) {
+        if skill_deactivate_state(mut app, name) {
             cmd_print_err("deactivated skill: ${name}")
         } else {
             cmd_print_err("skill ${name} is not active")
@@ -1514,7 +1514,7 @@ priv fn cmd_skills(
                 break
             }
         }
-        let skills = discover_skills(cwd.clone(), is_project_trusted(cwd.clone()))
+        let skills = discover_skills(cwd, is_project_trusted(cwd))
         let found: Option<Skill> = .None
         for sk in skills {
             if sk.name == name {
@@ -1522,13 +1522,13 @@ priv fn cmd_skills(
                 break
             }
         }
-        if found is .None && !is_project_trusted(cwd.clone()) {
-            for sk in project_only_skills(cwd.clone()) {
+        if found is .None && !is_project_trusted(cwd) {
+            for sk in project_only_skills(cwd) {
                 if sk.name == name {
                     if !cmd_check_trust(mut app, mut input) {
                         return CmdOutcome.Quit
                     }
-                    if is_project_trusted(cwd.clone()) {
+                    if is_project_trusted(cwd) {
                         found = .Some(sk.clone())
                     }
                     break
@@ -1540,16 +1540,16 @@ priv fn cmd_skills(
             return CmdOutcome.Handled
         }
         let sk = found ?? Skill {}
-        skill_activate_state(mut app, sk.clone())
-        cmd_print_err("activated skill: ${sk.name} (${short_path(sk.path.clone(), cwd.clone(), home.clone())})")
+        skill_activate_state(mut app, sk)
+        cmd_print_err("activated skill: ${sk.name} (${short_path(sk.path, cwd, home)})")
         if !prompt.is_empty() {
-            if cfg_key_error(app.cfg.clone()) is .Some(e) {
+            if cfg_key_error(app.cfg) is .Some(e) {
                 cmd_err(e)
                 return CmdOutcome.Handled
             }
             history.push(j_obj([
                 ("role", j_str("user")),
-                ("content", j_str(prompt.clone())),
+                ("content", j_str(prompt)),
             ]))
             return CmdOutcome.RunPrompt { text: prompt }
         }
@@ -1592,7 +1592,7 @@ priv fn cmd_skills(
             "skills",
             items,
             0,
-            cmd_width(app.clone()),
+            cmd_width(app),
         )
         if picked is .None {
             return CmdOutcome.Handled
@@ -1617,12 +1617,12 @@ priv fn cmd_skills(
             idx -= 1
         }
         let sk = skills[idx].clone()
-        if skill_is_active_state(app.clone(), sk.name.clone()) {
-            let _ = skill_deactivate_state(mut app, sk.name.clone())
+        if skill_is_active_state(app, sk.name) {
+            let _ = skill_deactivate_state(mut app, sk.name)
             cmd_print_err("deactivated skill: ${sk.name}")
         } else {
-            skill_activate_state(mut app, sk.clone())
-            cmd_print_err("activated skill: ${sk.name} (${short_path(sk.path.clone(), cwd.clone(), home.clone())})")
+            skill_activate_state(mut app, sk)
+            cmd_print_err("activated skill: ${sk.name} (${short_path(sk.path, cwd, home)})")
         }
         return CmdOutcome.Handled
     }
@@ -1668,7 +1668,7 @@ priv fn cmd_compact(app: AppState, history: Vec<std.json.Value>, instructions: s
     std.sys.Fs,
     std.sys.Stdio,
 } {
-    if cfg_key_error(app.cfg.clone()) is .Some(e) {
+    if cfg_key_error(app.cfg) is .Some(e) {
         cmd_err(e)
         return CmdOutcome.Handled
     }
@@ -1703,7 +1703,7 @@ priv fn cmd_undo(mut app: AppState) needs { std.sys.Fs, std.sys.Env, std.sys.Std
 }
 
 priv fn cmd_copy(history: Vec<std.json.Value>) needs { std.sys.Stdio } {
-    let text = session_last_answer(history.clone())
+    let text = session_last_answer(history)
     if text.is_empty() {
         cmd_print_err("nothing to copy")
         return
@@ -1775,7 +1775,7 @@ pub fn cmd_exec(
     if !word.starts_with("/") {
         return CmdOutcome.NotCommand
     }
-    let canon = cmd_canonical(word.clone())
+    let canon = cmd_canonical(word)
     let input = CmdInput.new()
     if canon == "/quit" {
         return CmdOutcome.Quit
@@ -1824,18 +1824,18 @@ pub fn cmd_exec(
         return CmdOutcome.Handled
     }
     if canon == "/name" {
-        cmd_name(mut sess, history.clone(), rest)
+        cmd_name(mut sess, history, rest)
         return CmdOutcome.Handled
     }
     if canon == "/session" {
-        cmd_print_err(status_text(app.clone(), sess.clone(), history.clone()))
+        cmd_print_err(status_text(app, sess, history))
         return CmdOutcome.Handled
     }
     if canon == "/fork" {
         return cmd_fork(mut sess, mut input, mut history)
     }
     if canon == "/clone" {
-        cmd_clone(mut sess, history.clone())
+        cmd_clone(mut sess, history)
         return CmdOutcome.Handled
     }
     if canon == "/compact" {
@@ -1879,9 +1879,9 @@ pub fn first_run_setup(
     std.sys.Net,
     http.Client,
 } {
-    if cfg_key_error(app.cfg.clone()) is .None {
+    if cfg_key_error(app.cfg) is .None {
         return CmdOutcome.Handled
     }
-    cmd_welcome(app.cfg.clone())
+    cmd_welcome(app.cfg)
     cmd_exec(mut app, mut sess, mut history, "/login")
 }

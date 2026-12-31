@@ -152,11 +152,11 @@ priv layer AuthSeqClient: http.Client needs { http.Client, http.ClientStubCtrl, 
 
 test "JWT extraction and PKCE generation" {
     let tok = make_test_jwt("{\"exp\":1900000000,\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\"acct_abc123\"}}")
-    assert jwt_account_id(tok.clone()) == "acct_abc123"
+    assert jwt_account_id(tok) == "acct_abc123"
     assert jwt_expiry(tok) == 1900000000i64
 
     let top = make_test_jwt("{\"exp\":1700000000,\"account_id\":\"acct_top\"}")
-    assert jwt_account_id(top.clone()) == "acct_top"
+    assert jwt_account_id(top) == "acct_top"
     assert jwt_expiry(top) == 1700000000i64
 
     assert jwt_account_id("not-a-jwt") == ""
@@ -167,7 +167,7 @@ test "JWT extraction and PKCE generation" {
         assert verifier.len() == 43u64
         assert challenge.len() == 43u64
         assert state.len() == 32u64
-        let digest = std.crypto.sha256(verifier.clone())
+        let digest = std.crypto.sha256(verifier)
         let want_challenge = std.enc.base64_str(digest[0..32], std.enc.Base64.UrlNoPad)
         assert challenge == want_challenge
         assert !verifier.contains("=")
@@ -197,7 +197,7 @@ test "auth callback parser and Codex authorization URL" {
     assert err_failed
 
     let eps = OAuthEndpoints.default()
-    let auth_url = codex_build_auth_url_with("chal", "st1", eps.clone())
+    let auth_url = codex_build_auth_url_with("chal", "st1", eps)
     assert auth_url.starts_with("https://auth.openai.com/oauth/authorize?")
     let u = std.url.parse(auth_url)?
     let q = u.query ?? ""
@@ -362,7 +362,7 @@ test "OAuth auto refresh and force refresh" {
         let p = Provider { name: "supergrok", oauth: true }
         let cfg = Config { provider: "supergrok", key: "old-tok" }
         let eps = OAuthEndpoints.default()
-        let (access, _) = oauth_ensure_token_with(p.clone(), cfg, false, eps.clone())?
+        let (access, _) = oauth_ensure_token_with(p, cfg, false, eps)?
         assert access == "fresh-tok"
         assert http.ClientStubCtrl.request_count() == 1u64
         let reqs = http.ClientStubCtrl.requests()
@@ -388,7 +388,7 @@ test "OAuth auto refresh and force refresh" {
             expires_at: 10_000i64,
             ..OAuthToken {}
         })?
-        let (access2, _) = oauth_ensure_token_with(p.clone(), Config { provider: "supergrok", key: "revoked-tok" }, true, eps.clone())?
+        let (access2, _) = oauth_ensure_token_with(p, Config { provider: "supergrok", key: "revoked-tok" }, true, eps)?
         assert access2 == "fresh-tok"
         assert http.ClientStubCtrl.request_count() == 2u64
 
@@ -399,7 +399,7 @@ test "OAuth auto refresh and force refresh" {
             expires_at: 100i64,
             ..OAuthToken {}
         })?
-        let .Some(fresh) = oauth_ensure_fresh_with("supergrok", eps.clone()) else { assert false; return }
+        let .Some(fresh) = oauth_ensure_fresh_with("supergrok", eps) else { assert false; return }
         assert fresh.access_token == "fresh-tok"
 
         // Codex refresh includes codex client id.
@@ -624,9 +624,9 @@ test "ClinePass external providers auth prefers latest entry and WorkOS prefix" 
         assert cline_oauth_key("workos:abc")
         assert !cline_oauth_key("plain")
         let p = Provider { name: "clinepass", oauth: false }
-        assert provider_uses_oauth_key(p.clone(), Config { provider: "clinepass", key: "" })
-        assert provider_uses_oauth_key(p.clone(), Config { provider: "clinepass", key: "workos:abc" })
-        assert !provider_uses_oauth_key(p.clone(), Config { provider: "clinepass", key: "plain" })
+        assert provider_uses_oauth_key(p, Config { provider: "clinepass", key: "" })
+        assert provider_uses_oauth_key(p, Config { provider: "clinepass", key: "workos:abc" })
+        assert !provider_uses_oauth_key(p, Config { provider: "clinepass", key: "plain" })
         let po = Provider { name: "codex", oauth: true }
         assert provider_uses_oauth_key(po, Config { provider: "codex", key: "" })
     }
@@ -651,7 +651,7 @@ test "ClinePass WorkOS refresh and plain API keys" {
             expires_at: 1i64,
             ..OAuthToken {}
         })?
-        let .Some(saved) = oauth_ensure_fresh_with("clinepass", eps.clone()) else { assert false; return }
+        let .Some(saved) = oauth_ensure_fresh_with("clinepass", eps) else { assert false; return }
         assert saved.access_token == "workos:new-access"
         assert saved.refresh_token == "new-refresh"
         assert saved.expires_at == 1900000000i64
@@ -675,7 +675,7 @@ test "ClinePass WorkOS refresh and plain API keys" {
         // Plain API keys are sent unchanged and never refreshed.
         let p = Provider { name: "clinepass", oauth: false }
         let cfg = Config { provider: "clinepass", key: "plain-api-key" }
-        let (key, _) = oauth_ensure_token_with(p, cfg, true, eps.clone())?
+        let (key, _) = oauth_ensure_token_with(p, cfg, true, eps)?
         assert key == "plain-api-key"
         assert http.ClientStubCtrl.request_count() == 1u64
     }

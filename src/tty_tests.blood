@@ -45,7 +45,7 @@ priv fn tty_t_assistant(content: str) -> std.json.Value {
 
 priv fn tty_t_write_config(content: str) -> () needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let p = cfg_path()
-    std.sys.Fs.make_dir_all(path_dir(p.clone()))?
+    std.sys.Fs.make_dir_all(path_dir(p))?
     std.sys.Fs.write(p, std.bytes.of_str(content))?
 }
 
@@ -363,7 +363,7 @@ test "tty TestInteractiveFirstRun" {
         )
         tty_t_write_config("[opencode]\nurl=http://local.test\n")?
         let cfg = tty_t_load_config_any()
-        assert cfg_key_error(cfg.clone()) is .Some(_)
+        assert cfg_key_error(cfg) is .Some(_)
         let app = AppState { cfg }
         let sess = SessionState {}
         let history: Vec<std.json.Value> = []

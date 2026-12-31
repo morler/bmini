@@ -527,8 +527,11 @@ priv fn render_table(lines: Vec<str>, base: str) -> str {
             cols = row.len()
         }
     }
-    while aligns.len() < cols {
-        aligns.push(TableAlign.Left)
+    if aligns.len() < cols {
+        aligns.reserve(cols - aligns.len())
+        while aligns.len() < cols {
+            aligns.push(TableAlign.Left)
+        }
     }
     let rendered: Vec<Vec<str>> = Vec.with_capacity(rows.len())
     let widths: Vec<Vec<u64>> = Vec.with_capacity(rows.len())

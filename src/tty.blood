@@ -251,18 +251,18 @@ pub fn bang_command_with_cancel(
     let out = if stop_before {
         "[interrupted by the user]"
     } else {
-        try { shell(trimmed.clone(), 120i64)? } catch {
+        try { shell(trimmed, 120i64)? } catch {
             e => "error: ${e.text()}",
         }
     }
     let stopped = cancel is .Some(tok) && tok.is_cancelled()
     let final_out = if stopped { "[interrupted by the user]" } else { out.clone() }
-    ui_out(mut app.ui, final_out.clone())
+    ui_out(mut app.ui, final_out)
     history.push(j_obj([
         ("role", j_str("user")),
-        ("content", j_str("I ran `${trimmed}`:\n${clip(final_out.clone(), 30000i64)}")),
+        ("content", j_str("I ran `${trimmed}`:\n${clip(final_out, 30000i64)}")),
     ]))
-    save_session(mut sess, history.clone())
+    save_session(mut sess, history)
 }
 
 priv fn bang_command_impl(
@@ -288,16 +288,16 @@ priv fn bang_command_impl(
     let out = if stop_before {
         "[interrupted by the user]"
     } else {
-        try { shell(trimmed.clone(), 120i64)? } catch {
+        try { shell(trimmed, 120i64)? } catch {
             e => "error: ${e.text()}",
         }
     }
-    ui_out(mut app.ui, out.clone())
+    ui_out(mut app.ui, out)
     history.push(j_obj([
         ("role", j_str("user")),
-        ("content", j_str("I ran `${trimmed}`:\n${clip(out.clone(), 30000i64)}")),
+        ("content", j_str("I ran `${trimmed}`:\n${clip(out, 30000i64)}")),
     ]))
-    save_session(mut sess, history.clone())
+    save_session(mut sess, history)
 }
 
 /// Compacts the history without extra instructions and saves the session.
@@ -334,7 +334,7 @@ pub fn compact_and_save_with(
     std.sys.Stdio,
 } fails { MiniError } {
     compact_with(mut app, mut history, instructions)?
-    save_session(mut sess, history.clone())
+    save_session(mut sess, history)
 }
 
 // ============================================================================
@@ -586,10 +586,10 @@ priv fn tty_step_impl(
         return TtyStep.Continue { initial: "" }
     }
     input_history.push(line.clone())
-    hist_append(line.clone())
+    hist_append(line)
 
     if line.starts_with("/") {
-        let out = cmd_exec(mut app, mut sess, mut history, line.clone())
+        let out = cmd_exec(mut app, mut sess, mut history, line)
         match out {
             .Quit => return TtyStep.Quit,
             .NextPrompt { text } => return TtyStep.Continue { initial: text },
@@ -623,7 +623,7 @@ priv fn tty_step_impl(
                 } else if err_opt is .Some(e) {
                     tty_print_err(ansi_red("error: ${e.text()}"))
                 }
-                save_session(mut sess, history.clone())
+                save_session(mut sess, history)
                 return TtyStep.Continue { initial: typed }
             }
             .Handled => return TtyStep.Continue { initial: "" },
@@ -646,7 +646,7 @@ priv fn tty_step_impl(
                     mut app,
                     mut sess,
                     mut history,
-                    line.clone(),
+                    line,
                     Option.Some(token),
                 )
                 tty_watch_stop(st)
@@ -658,11 +658,11 @@ priv fn tty_step_impl(
             std.sync.Shared.release_mutex(move st)
             return TtyStep.Continue { initial: typed }
         }
-        bang_command(mut app, mut sess, mut history, line.clone())
+        bang_command(mut app, mut sess, mut history, line)
         return TtyStep.Continue { initial: "" }
     }
 
-    if cfg_key_error(app.cfg.clone()) is .Some(e) {
+    if cfg_key_error(app.cfg) is .Some(e) {
         tty_print_err(ansi_red("error: ${e.text()}"))
         return TtyStep.Continue { initial: line.clone() }
     }
@@ -679,7 +679,7 @@ priv fn tty_step_impl(
         }
     }
 
-    let (msg, attached) = build_user_message(line.clone())
+    let (msg, attached) = build_user_message(line)
     if !attached.is_empty() {
         tty_print_err(ansi_dim("attached: ${std.text.join(attached, ", ")}"))
     }
@@ -696,7 +696,7 @@ priv fn tty_step_impl(
     } else if err_opt is .Some(e) {
         tty_print_err(ansi_red("error: ${e.text()}"))
     }
-    save_session(mut sess, history.clone())
+    save_session(mut sess, history)
     TtyStep.Continue { initial: typed }
 }
 
@@ -748,7 +748,7 @@ pub fn interactive_loop_with(
     loop {
         let menu = cmd_menu_items()
         let names = cmd_all_names()
-        let specs = tty_arg_specs(names.clone(), app.clone())
+        let specs = tty_arg_specs(names, app)
         let sink = EditorSink.stdio()
         let res = read_line(
             { => tty_input_poll(mut input) },
@@ -841,7 +841,7 @@ pub fn interactive_entry_with(
     std.sys.Net,
     std.tasks.Tasks,
 } {
-    if cfg_key_error(app.cfg.clone()) is .Some(_) {
+    if cfg_key_error(app.cfg) is .Some(_) {
         let setup = first_run_setup(mut app, mut sess, mut history)
         if setup is .Quit {
             return
@@ -854,15 +854,15 @@ pub fn interactive_entry_with(
     }
 
     let cwd = current_dir()
-    if !is_dir_trusted(cwd.clone()) {
+    if !is_dir_trusted(cwd) {
         let trust_input = CmdInput.new()
         if !cmd_check_trust(mut app, mut trust_input) {
             return
         }
     }
 
-    let trusted = is_project_trusted(cwd.clone())
-    let mcp = mcp_init(cwd.clone(), trusted)
+    let trusted = is_project_trusted(cwd)
+    let mcp = mcp_init(cwd, trusted)
     defer mcp_close_all(move mcp)
 
     if resume {
@@ -872,7 +872,7 @@ pub fn interactive_entry_with(
         cmd_resume(mut app, mut sess, mut resume_input, mut history)
     }
 
-    if cfg_key_error(app.cfg.clone()) is .None {
+    if cfg_key_error(app.cfg) is .None {
         tty_preload_models(mut app)
     }
 

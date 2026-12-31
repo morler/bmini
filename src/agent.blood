@@ -93,7 +93,7 @@ pub fn instruction_paths(cwd: str, trusted: bool) -> Vec<str> needs { std.sys.En
         return paths
     }
     let norm = std.path.normalize(cwd)
-    let root0 = git_root(norm.clone())
+    let root0 = git_root(norm)
     let root = if root0.is_empty() { norm.clone() } else { root0 }
     let dirs: Vec<str> = []
     loop (d: str = norm) {
@@ -101,7 +101,7 @@ pub fn instruction_paths(cwd: str, trusted: bool) -> Vec<str> needs { std.sys.En
         if d == root {
             break
         }
-        let parent = std.path.parent(d.clone()) ?? ""
+        let parent = std.path.parent(d) ?? ""
         if parent.is_empty() || parent == d {
             break
         }
@@ -177,7 +177,7 @@ pub fn build_system_prompt(
     let inst_paths = instruction_paths(cwd, trusted)
     for p in inst_paths {
         let data_opt: Option<str> = try {
-            Option.Some(std.sys.Fs.read_text(p.clone())?)
+            Option.Some(std.sys.Fs.read_text(p)?)
         } catch {
             std.sys.IoError { .. } => Option.None,
             std.Malformed { .. } => Option.None,
@@ -217,7 +217,7 @@ pub fn system_prompt(mut app: AppState) -> str needs { std.sys.Env, std.sys.Fs, 
         .None => (),
     }
     let cwd = current_dir()
-    let trusted = is_project_trusted(cwd.clone())
+    let trusted = is_project_trusted(cwd)
     let prompt = build_system_prompt(cwd, app.code_mode, app.active_skills, trusted)
     app.system_prompt_cache = Option.Some(prompt.clone())
     prompt
@@ -246,11 +246,11 @@ pub fn assistant_message(
         let tcs: Vec<std.json.Value> = []
         for c in calls {
             tcs.push(j_obj([
-                ("id", j_str(c.id.clone())),
+                ("id", j_str(c.id)),
                 ("type", j_str("function")),
                 ("function", j_obj([
-                    ("name", j_str(c.name.clone())),
-                    ("arguments", j_str(c.args.clone())),
+                    ("name", j_str(c.name)),
+                    ("arguments", j_str(c.args)),
                 ])),
             ]))
         }
@@ -296,7 +296,7 @@ pub fn save_cut(s: str, max: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sy
     let dir = agent_temp_dir()
     let path = path_join(dir, "bmini-${random_hex(8u64)}.txt")
     let write_ok: bool = try {
-        std.sys.Fs.write(path.clone(), std.bytes.of_str(s))?
+        std.sys.Fs.write(path, std.bytes.of_str(s))?
         true
     } catch {
         std.sys.IoError { .. } => false
@@ -429,7 +429,7 @@ priv fn agent_auth_cfg(
         .Some(found) => found,
         .None => Provider { name: cfg.provider.clone(), ..Provider {} },
     }
-    let result = oauth_ensure_token(p, cfg.clone(), force_refresh)
+    let result = oauth_ensure_token(p, cfg, force_refresh)
     let (key, account) = match result {
         .Ok(pair) => pair,
         .Err(e) => fail e,
@@ -608,7 +608,7 @@ priv fn run_subagent_core(
     std.sys.Random,
 } fails { MiniError } {
     let tool_metas = agent_merge_mcp_tools(app.mcp_tools, mcp)
-    let sub_tools = subagent_tools(read_only, tool_metas.clone())
+    let sub_tools = subagent_tools(read_only, tool_metas)
     let allowed: Vec<str> = []
     for t in sub_tools {
         allowed.push(t.name.clone())
@@ -862,7 +862,7 @@ priv fn agent_stream_step(
     std.sys.Stdio,
 } {
     let render = std.sync.Mutex.new(AgentRenderState {
-        ui: app.ui.clone(),
+        ui: app.ui,
         stream: ui_md_stream_new(
             ui_width(app.ui),
             is_stdout_tty(app.ui),

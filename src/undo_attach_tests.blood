@@ -322,10 +322,10 @@ test "user message expands text file and directory attachments" {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-text-")?
         defer td.close_quiet()
         let hello = td.join("hello.txt")?
-        std.sys.Fs.write(hello.clone(), std.bytes.of_str("line1\nline2\n"))?
+        std.sys.Fs.write(hello, std.bytes.of_str("line1\nline2\n"))?
         let pkg = td.join("pkg")?
         let sub = td.join("pkg/sub")?
-        std.sys.Fs.make_dir_all(sub.clone())?
+        std.sys.Fs.make_dir_all(sub)?
         std.sys.Fs.write(td.join("pkg/x.go")?, std.bytes.of_str("package pkg\n"))?
         std.sys.Fs.write(td.join("pkg/sub/y.txt")?, std.bytes.of_str("sub file\n"))?
 
@@ -345,11 +345,11 @@ test "user message handles quoted paths, punctuation, missing and binary files" 
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-misc-")?
         defer td.close_quiet()
         let spaced = td.join("my file.txt")?
-        std.sys.Fs.write(spaced.clone(), std.bytes.of_str("quoted content"))?
+        std.sys.Fs.write(spaced, std.bytes.of_str("quoted content"))?
         let missing = td.join("missing.txt")?
         let binary = td.join("blob.bin")?
         let binary_bytes: Vec<u8> = [0x00u8, 0x01u8, 0x02u8, 0x03u8]
-        std.sys.Fs.write(binary.clone(), binary_bytes)?
+        std.sys.Fs.write(binary, binary_bytes)?
 
         let prompt = "mail a@b.com, read @\"${spaced}\", @${missing} and @${binary}"
         let (msg, attached) = build_user_message(prompt)
@@ -368,7 +368,7 @@ test "user message handles quoted paths, punctuation, missing and binary files" 
         }
         bytes.push_byte(0u8)
         bytes.push_byte(122u8)
-        std.sys.Fs.write(probe.clone(), std.bytes.Bytes.into_vec(move bytes))?
+        std.sys.Fs.write(probe, std.bytes.Bytes.into_vec(move bytes))?
         let (pmsg, pattached) = build_user_message("check @${probe}")
         assert pattached.len() == 1 && pattached[0] == probe
         assert j_get_str(pmsg, "content").contains("<file path=\"${probe}\">")
@@ -387,10 +387,10 @@ test "user message attaches images as multimodal content" {
         let jpg_path = td.join("photo.JPG")?
         let gif_path = td.join("anim.gif")?
         let webp_path = td.join("pic.webp")?
-        std.sys.Fs.write(png_path.clone(), png_bytes.clone())?
-        std.sys.Fs.write(jpg_path.clone(), jpg_bytes.clone())?
-        std.sys.Fs.write(gif_path.clone(), gif_bytes.clone())?
-        std.sys.Fs.write(webp_path.clone(), webp_bytes.clone())?
+        std.sys.Fs.write(png_path, png_bytes)?
+        std.sys.Fs.write(jpg_path, jpg_bytes)?
+        std.sys.Fs.write(gif_path, gif_bytes)?
+        std.sys.Fs.write(webp_path, webp_bytes)?
 
         let prompt = "check @${png_path} @${jpg_path} @${gif_path} @${webp_path}"
         let (msg, attached) = build_user_message(prompt)
@@ -427,7 +427,7 @@ test "user message attaches images as multimodal content" {
 
         // Empty image files are skipped like unreadable attachments.
         let empty = td.join("empty.png")?
-        std.sys.Fs.write(empty.clone(), Vec.new<u8>())?
+        std.sys.Fs.write(empty, Vec.new<u8>())?
         let (emsg, eattached) = build_user_message("see @${empty}")
         assert eattached.is_empty()
         assert !emsg.get("content")?.is_array()
@@ -439,7 +439,7 @@ test "user message expands tilde mentions using HOME" {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-tilde-")?
         defer td.close_quiet()
         let home = td.path()
-        std.sys.Env.Test.set("HOME", home.clone())
+        std.sys.Env.Test.set("HOME", home)
         std.sys.Fs.write(td.join("note.txt")?, std.bytes.of_str("tilde hello"))?
 
         let (msg, attached) = build_user_message("read @~/note.txt")
@@ -465,7 +465,7 @@ test "user message clips large text attachments in the middle" {
         for _i in 0..30100u64 {
             bytes.push_byte(97u8)
         }
-        std.sys.Fs.write(big.clone(), std.bytes.Bytes.into_vec(move bytes))?
+        std.sys.Fs.write(big, std.bytes.Bytes.into_vec(move bytes))?
         let (msg, attached) = build_user_message("read @${big}")
         assert attached.len() == 1 && attached[0] == big
         let content = j_get_str(msg, "content")
@@ -479,7 +479,7 @@ test "user message truncates directory listings after 200 entries" {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-dir-")?
         defer td.close_quiet()
         let entries = td.join("many")?
-        std.sys.Fs.make_dir_all(entries.clone())?
+        std.sys.Fs.make_dir_all(entries)?
         for i in 0..201u64 {
             let name = "f${pad3(i)}.txt"
             std.sys.Fs.write(std.path.join(entries, name), std.bytes.of_str("x"))?
@@ -499,7 +499,7 @@ test "user message skips clipboard mention when no clipboard tool exists" {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-noclip-")?
         defer td.close_quiet()
         let empty_bin = td.join("bin")?
-        std.sys.Fs.make_dir_all(empty_bin.clone())?
+        std.sys.Fs.make_dir_all(empty_bin)?
         std.sys.Env.Test.set("PATH", empty_bin)
         let (msg, attached) = build_user_message("see @clipboard")
         assert attached.is_empty()
@@ -514,14 +514,14 @@ test "user message captures clipboard image from fake wl-paste" {
         let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-clipcmd-")?
         defer td.close_quiet()
         let bin_dir = td.join("bin")?
-        std.sys.Fs.make_dir_all(bin_dir.clone())?
+        std.sys.Fs.make_dir_all(bin_dir)?
         let png_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4eu8, 0x47u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0xffu8, 0xfeu8, 0u8]
         let payload = td.join("payload.png")?
-        std.sys.Fs.write(payload.clone(), png_bytes.clone())?
-        let script_path = std.path.join(bin_dir.clone(), "wl-paste")
+        std.sys.Fs.write(payload, png_bytes)?
+        let script_path = std.path.join(bin_dir, "wl-paste")
         let script = "#!/bin/sh\n/bin/cat '${payload}'\n"
-        std.sys.Fs.write(script_path.clone(), std.bytes.of_str(script))?
-        let fd = std.sys.Fs.open(script_path.clone(), std.sys.OpenHow.ReadWrite)?
+        std.sys.Fs.write(script_path, std.bytes.of_str(script))?
+        let fd = std.sys.Fs.open(script_path, std.sys.OpenHow.ReadWrite)?
         let mode_ok = try {
             std.sys.set_file_mode(fd, 0o755)?
             true

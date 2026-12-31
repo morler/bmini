@@ -83,6 +83,16 @@ test "parse stream tool calls and usage" {
     assert result.usage.last_input == 315
 }
 
+test "parse stream preserves sparse tool call indexes across batches" {
+    let s = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"later\"},{\"index\":0,\"id\":\"first\"}]}}]}\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"{}\"}},{\"index\":-1,\"id\":\"ignored\"}]}}]}\ndata: [DONE]\n"
+    let result = parse_stream_sse(s, api_test_noop, api_test_noop)?
+    assert result.calls.len() == 3u64
+    assert result.calls[0].id == "first"
+    assert result.calls[1].id.is_empty()
+    assert result.calls[2].id == "later"
+    assert result.calls[2].args == "{}"
+}
+
 test "parse stream error event and malformed json" {
     let err1: str = try {
         let _ = parse_stream_sse("data: {\"error\":{\"message\":\"boom\"}}\ndata: [DONE]\n", api_test_noop, api_test_noop)?
