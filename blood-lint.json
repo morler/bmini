@@ -1,7 +1,5 @@
 {
   "allow": [
-    "redundant_self_copy",
-    "conditional_assert",
-    "assertless_test"
+    "redundant_self_copy"
   ]
 }

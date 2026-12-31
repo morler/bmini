@@ -1,13 +1,14 @@
 ---
 id: 5
 title: 'blood lint: 修复测试断言缺口（conditional_assert / assertless_test）'
-status: open
+status: closed
 priority: medium
 labels:
     - bug
 created: "2026-12-28"
-updated: "2026-12-28"
-change: kslwlvyqvukqnrkuyuxkrwrkpwpyztww
+updated: "2026-12-31"
+closed: "2026-12-31"
+change: qlkrsuknovoztuwpxwwoszoowvulsour
 ---
 
 background: `blood lint` 报告 2 处测试断言质量问题（在 `blood-lint.json` allow）：
@@ -17,3 +18,7 @@ background: `blood lint` 报告 2 处测试断言质量问题（在 `blood-lint.
 任务：修复这两处测试，使断言在每次运行中都生效；修复后从 `blood-lint.json` 移除 `conditional_assert` 与 `assertless_test`。
 
 验收：`blood lint` 无这两条 warning；`blood test` 344 passed；`blood-lint.json` 移除对应规则。
+
+## Note 2026-12-31
+
+Blood 0.0.28 / Linux amd64：blood check、blood lint 通过，两条规则不再放行；禁用结果缓存后 357 项测试全通过（原任务 344 为旧基线）。隔离副本中分别反转图像断言和修改终端预期值，两项测试均按预期失败。未实测非 Linux。

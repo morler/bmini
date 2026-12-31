@@ -508,42 +508,41 @@ test "user message skips clipboard mention when no clipboard tool exists" {
     }
 }
 
+@target(os: "linux")
 test "user message captures clipboard image from fake wl-paste" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.SystemProcess } {
-        if std.os.target() is .Linux {
-            let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-clipcmd-")?
-            defer td.close_quiet()
-            let bin_dir = td.join("bin")?
-            std.sys.Fs.make_dir_all(bin_dir.clone())?
-            let png_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4eu8, 0x47u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0xffu8, 0xfeu8, 0u8]
-            let payload = td.join("payload.png")?
-            std.sys.Fs.write(payload.clone(), png_bytes.clone())?
-            let script_path = std.path.join(bin_dir.clone(), "wl-paste")
-            let script = "#!/bin/sh\n/bin/cat '${payload}'\n"
-            std.sys.Fs.write(script_path.clone(), std.bytes.of_str(script))?
-            let fd = std.sys.Fs.open(script_path.clone(), std.sys.OpenHow.ReadWrite)?
-            let mode_ok = try {
-                std.sys.set_file_mode(fd, 0o755)?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
-            }
-            std.sys.Fs.close_quiet(fd)
-            assert mode_ok
-            std.sys.Env.Test.set("PATH", bin_dir)
-
-            let (msg, attached) = build_user_message("see @clipboard")
-            assert attached.len() == 1 && attached[0] == "clipboard (image/png)"
-            let content = msg.get("content")?
-            assert content.is_array()
-            assert content.len() == 2u64
-            let text_part = content.at(0)?
-            assert j_get_str(text_part, "text") == "see @clipboard"
-            let img_part = content.at(1)?
-            assert j_get_str(img_part, "type") == "image_url"
-            let img_url = img_part.get("image_url")?
-            let want_url = "data:image/png;base64,${std.enc.base64_str(png_bytes.view_of(), std.enc.Base64.Standard)}"
-            assert j_get_str(img_url, "url") == want_url
+        let td: std.r#test.TempDir = std.r#test.TempDir.new_in("/tmp", "bmini-attach-clipcmd-")?
+        defer td.close_quiet()
+        let bin_dir = td.join("bin")?
+        std.sys.Fs.make_dir_all(bin_dir.clone())?
+        let png_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4eu8, 0x47u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0xffu8, 0xfeu8, 0u8]
+        let payload = td.join("payload.png")?
+        std.sys.Fs.write(payload.clone(), png_bytes.clone())?
+        let script_path = std.path.join(bin_dir.clone(), "wl-paste")
+        let script = "#!/bin/sh\n/bin/cat '${payload}'\n"
+        std.sys.Fs.write(script_path.clone(), std.bytes.of_str(script))?
+        let fd = std.sys.Fs.open(script_path.clone(), std.sys.OpenHow.ReadWrite)?
+        let mode_ok = try {
+            std.sys.set_file_mode(fd, 0o755)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
         }
+        std.sys.Fs.close_quiet(fd)
+        assert mode_ok
+        std.sys.Env.Test.set("PATH", bin_dir)
+
+        let (msg, attached) = build_user_message("see @clipboard")
+        assert attached.len() == 1 && attached[0] == "clipboard (image/png)"
+        let content = msg.get("content")?
+        assert content.is_array()
+        assert content.len() == 2u64
+        let text_part = content.at(0)?
+        assert j_get_str(text_part, "text") == "see @clipboard"
+        let img_part = content.at(1)?
+        assert j_get_str(img_part, "type") == "image_url"
+        let img_url = img_part.get("image_url")?
+        let want_url = "data:image/png;base64,${std.enc.base64_str(png_bytes.view_of(), std.enc.Base64.Standard)}"
+        assert j_get_str(img_url, "url") == want_url
     }
 }

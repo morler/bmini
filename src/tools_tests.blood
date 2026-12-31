@@ -535,12 +535,26 @@ test "TestShellPath" {
     }
 }
 
+priv layer TerminalSetupTest: std.sys.Tty needs { std.sys.Stdio } {
+    fn winsize(_fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } {
+        std.sys.Winsize { rows: 24u16, cols: 80u16, x_pixels: 0u16, y_pixels: 0u16 }
+    }
+    fn raw_mode(_fd: std.os.Fd) -> std.sys.TtyMode fails { std.sys.IoError } {
+        std.sys.TtyMode { words: [42u64; 9] }
+    }
+    fn restore(_fd: std.os.Fd, mode: std.sys.TtyMode) fails { std.sys.IoError } {
+        let word = std.text.show(mode.words[0])
+        std.sys.Stdio.eprintln(std.text.concat("restored ", word))
+    }
+}
+
 test "TestTerminalSetup" {
-    provide { std.sys.Host } {
+    provide { std.sys.Stdio.Capture, TerminalSetupTest } {
         let saved = sys_terminal_setup()
         sys_restore(saved)
         sys_restore()
         sys_output_setup()
         sys_output_restore()
+        assert std.sys.Stdio.Capture.stderr_text()? == "restored 42\n"
     }
 }
