@@ -245,8 +245,12 @@ A remote entry uses `url` instead of `command`, and the endpoint must use HTTPS
 with a public address. `headers` and `timeoutMs` are optional; the timeout
 applies per request (default 10 seconds for setup and discovery, 60 seconds
 for tool calls). The client accepts JSON and SSE responses to POST requests.
-It does not follow redirects or replay tool calls after a disconnect. Keep any
-config file containing credentials private.
+It does not follow redirects or replay tool calls after a disconnect. If a
+request returns HTTP 404 with a session ID, the session is marked expired and
+the next explicit tool call starts a new session before sending its request.
+Invalid entries in `mcp.json` are skipped with a warning so other entries
+still load. Stdio entries ignore `headers` and `timeoutMs`. Keep any config
+file containing credentials private.
 
 In prompts, `@path` attaches files, directories or images (PNG, JPEG, GIF, WebP)
 directly to your message, `@clipboard` attaches a clipboard screenshot, and Tab

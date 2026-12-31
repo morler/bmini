@@ -14,8 +14,32 @@ test "approval input requires the full current code and cancels on terminal cont
         assert b.decision == .Some(false)
     }
     let b = TtyApproval { code: "0abc" }
-    assert tty_approval_input(mut b, "0abc\r\x1b")
+    assert !tty_approval_input(mut b, "0abc\r\x1b")
+    assert b.marker_at == 1
+    assert tty_approval_input(mut b, "x")
     assert b.decision == .Some(false)
+}
+
+test "approval accepts chunked bracketed paste only after explicit Enter" {
+    let a = TtyApproval { code: "0abc" }
+    for chunk in ["\x1b", "[20", "0~0", "abc", "\x1b", "[201", "~"] {
+        assert !tty_approval_input(mut a, chunk)
+        assert a.decision.is_none()
+    }
+    assert !a.paste && a.marker_at == 0
+    assert !tty_approval_input(mut a, "\rqueued")
+    assert a.decision == .Some(true)
+
+    let b = TtyApproval { code: "0abc" }
+    assert !tty_approval_input(mut b, "\x1b[200~0abc\r\n\x1b[201~")
+    assert b.decision.is_none()
+    assert !tty_approval_input(mut b, "\r")
+    assert b.decision == .Some(false)
+
+    let c = TtyApproval { code: "0abc" }
+    assert !tty_approval_input(mut c, "\x1b[200~0abc")
+    assert tty_approval_input(mut c, "\x03")
+    assert c.decision == .Some(false)
 }
 
 test "approval mode escapes terminal controls without removing line breaks" {
@@ -34,6 +58,35 @@ test "confirm rejects one-shot and redirected runs before model requests" {
             assert run_cli(["--confirm"]) == 2
             assert http.ClientStubCtrl.request_count() == 0
             assert std.sys.Stdio.Capture.stderr_text()?.contains("--confirm requires an interactive terminal")
+        }
+    }
+}
+
+priv layer ApprovalRawModeFails: std.sys.Tty needs { std.sys.Stdio } {
+    fn winsize(_fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: std.sys.IoKind.Invalid, path: "<tty>" }
+    }
+    fn raw_mode(_fd: std.os.Fd) -> std.sys.TtyMode fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: std.sys.IoKind.Invalid, path: "<tty>" }
+    }
+    fn restore(_fd: std.os.Fd, _mode: std.sys.TtyMode) fails { std.sys.IoError } {}
+}
+
+test "confirm propagates raw mode failure as a nonzero exit code" {
+    provide {
+        std.sys.Host, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        provide { std.sys.Stdio.Capture, ApprovalRawModeFails } {
+            std.sys.Stdio.Capture.set_tty(true)
+            assert run_cli(["--confirm"]) == 1
+            assert interactive_entry(mut AppState { confirm_tools: true }, mut SessionState {}, mut [], false) == 1
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("--confirm requires terminal raw mode")
+            assert http.ClientStubCtrl.request_count() == 0
+        }
+        provide { std.sys.Stdio.Capture, ApprovalRawModeFails } {
+            std.sys.Stdio.Capture.set_tty(true)
+            assert interactive_entry(mut AppState {}, mut SessionState {}, mut [], false) == 0
+            assert !std.sys.Stdio.Capture.stderr_text()?.contains("--confirm requires terminal raw mode")
         }
     }
 }

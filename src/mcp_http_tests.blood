@@ -74,13 +74,71 @@ test "mcp streamable HTTP lifecycle JSON SSE and no replay after disconnect" {
     }
 }
 
+test "mcp HTTP 404 session invalidates state and next tool call re-initializes without replay" {
+    let env = std.sys.EnvMap.from([("HOME", "/home/u")]) ?? std.sys.EnvMap.empty()
+    provide {
+        std.sys.Host,
+        http.Client.Stub(http.ClientStubConfig.empty().with_chunk_size(3)), AgentTSeqCtlMem,
+    } {
+        provide { std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Stdio.Capture, AgentTSeqClient } {
+            std.sys.Fs.make_dir_all("/project/.bmini")?
+            std.sys.write_text("/project/.bmini/mcp.json", r#"{"mcpServers":{"remote":{"url":"https://mcp.example.com/mcp?fixture-query","headers":{"Authorization":"Bearer fixture-private"}}}}"#)?
+            mcp_test_http_setup()?
+            let mgr = mcp_init("/project", true)
+            assert mcp_find_tool(mgr, "mcp_remote_echo").is_some()
+            let json = http.ClientHeaders.new()
+            json.set("Content-Type", "application/json") ?? ()
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 404 })
+            let expired = test_mcp_call(mut mgr, "mcp_remote_echo", j_obj([("msg", j_str("do-not-replay"))]))
+            assert test_result_text(expired) == MCP_HTTP_SESSION_EXPIRED
+            assert AgentTSeqCtl.remaining() == 0u64
+            let before = http.ClientStubCtrl.requests()
+            assert before.len() == 4
+            assert (before[3].headers.get("Mcp-Session-Id") ?? "") == "fixture-session"
+            // A failed handshake sends no tools/call and leaves recovery pending.
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 503 })
+            assert test_result_text(test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())) == "MCP HTTP request: HTTP 503"
+            assert http.ClientStubCtrl.request_count() == 5
+
+            let fresh = http.ClientHeaders.new()
+            fresh.set("Content-Type", "application/json") ?? ()
+            fresh.set("Mcp-Session-Id", "fresh-session") ?? ()
+            AgentTSeqCtl.push(mcp_test_http_reply(fresh, r#"{"jsonrpc":"2.0","id":5,"result":{"protocolVersion":"2025-03-26"}}"#))
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 202 })
+            AgentTSeqCtl.push(mcp_test_http_reply(json, r#"{"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"recovered"}]}}"#))
+            assert test_result_value(test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())) == "recovered"
+            let after = http.ClientStubCtrl.requests()
+            assert after.len() == 8
+            for i in [4u64, 5u64] {
+                assert !after[i].headers.contains("Mcp-Session-Id")
+                assert !after[i].headers.contains("MCP-Protocol-Version")
+                assert j_get_str((std.json.Value.parse(agent_t_req_body(after[i])) ?? j_null()), "method") == "initialize"
+            }
+            for i in [6u64, 7u64] {
+                assert (after[i].headers.get("Mcp-Session-Id") ?? "") == "fresh-session"
+                assert (after[i].headers.get("MCP-Protocol-Version") ?? "") == "2025-03-26"
+            }
+            assert j_get_str((std.json.Value.parse(agent_t_req_body(after[6])) ?? j_null()), "method") == "notifications/initialized"
+            assert j_get_str((std.json.Value.parse(agent_t_req_body(after[7])) ?? j_null()), "method") == "tools/call"
+            assert !agent_t_req_body(after[7]).contains("do-not-replay")
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 204 })
+            mcp_close_all(move mgr)
+            let all = http.ClientStubCtrl.requests()
+            assert all.len() == 9
+            assert all[8].method == http.Method.Delete
+            assert (all[8].headers.get("Mcp-Session-Id") ?? "") == "fresh-session"
+            assert http.ClientStubCtrl.open_body_count() == 0
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+        }
+    }
+}
 test "mcp HTTP configuration rejects reserved headers and ambiguous transports" {
     let mixed = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","command":"python3"}"#)?
-    assert mcp_parse_server(mixed).is_none()
+    assert mcp_parse_server(mixed).is_err()
     let unsafe_header = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","headers":{"MCP-SESSION-ID":"injected"}}"#)?
-    assert mcp_parse_server(unsafe_header).is_none()
+    assert mcp_parse_server(unsafe_header).is_err()
     let insecure = std.json.Value.parse(r#"{"url":"http://mcp.example.com/mcp"}"#)?
-    assert mcp_parse_server(insecure).is_none()
+    assert mcp_parse_server(insecure).is_err()
     let bad_timeout = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","timeoutMs":0}"#)?
-    assert mcp_parse_server(bad_timeout).is_none()
+    assert mcp_parse_server(bad_timeout).is_err()
 }

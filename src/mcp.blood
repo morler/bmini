@@ -191,16 +191,15 @@ priv fn mcp_parse_string_map(v: view std.json.Value) -> Option<Map<str, str>> {
     }
 }
 
-priv fn mcp_parse_server(v: view std.json.Value) -> Option<McpServerConfig> {
+/// Parses one mcp.json server entry, ignoring HTTP-only fields for stdio entries.
+/// Returns a warning reason when the entry is invalid or unusable.
+priv fn mcp_parse_server(v: view std.json.Value) -> std.Result<McpServerConfig, str> {
     if !v.is_object() {
-        return .None
+        return .Err("invalid server entry")
     }
     let command = ""
     let args: Vec<str> = []
     let env: Map<str, str> = Map.new()
-    let url = ""
-    let headers: Map<str, str> = Map.new()
-    let timeout_ms: u64 = 0
     match v {
         .Object { keys, values } => {
             for i in 0..keys.len() {
@@ -211,50 +210,48 @@ priv fn mcp_parse_server(v: view std.json.Value) -> Option<McpServerConfig> {
                     } else if values[i].as_str() is .Some(c) {
                         command = c
                     } else {
-                        return .None
+                        return .Err("invalid command")
                     }
                 } else if key == "args" {
-                    if mcp_parse_args(values[i]) is .Some(parsed) {
-                        args = parsed
-                    } else {
-                        return .None
-                    }
+                    let .Some(parsed) = mcp_parse_args(values[i]) else { return .Err("invalid args") }
+                    args = parsed
                 } else if key == "env" {
-                    if mcp_parse_string_map(values[i]) is .Some(parsed) {
-                        env = parsed
-                    } else {
-                        return .None
-                    }
-                } else if key == "url" {
-                    let .Some(u) = values[i].as_str() else { return .None }
-                    url = u.trim().clone()
-                    if !mcp_http_valid_url(url) { return .None }
-                } else if key == "headers" {
-                    let .Some(h) = mcp_parse_string_map(values[i]) else { return .None }
-                    headers = h
-                } else if key == "timeoutMs" {
-                    let .Some(t) = values[i].as_i64() else { return .None }
-                    if t <= 0 || t > 600_000 { return .None }
-                    timeout_ms = t.to_u64()
+                    let .Some(parsed) = mcp_parse_string_map(values[i]) else { return .Err("invalid env") }
+                    env = parsed
                 }
             }
         }
-        _ => return .None
+        _ => return .Err("invalid server entry"),
     }
-    if !url.is_empty() {
-        if !command.trim().is_empty() || !args.is_empty() || !env.is_empty() { return .None }
-        for name in headers.keys_view() {
-            let value = headers.get(name) ?? ""
-            if !mcp_http_valid_header(name, value) { return .None }
-        }
-    } else if !headers.is_empty() || timeout_ms != 0 {
-        return .None
+    if !command.trim().is_empty() && !j_has(v, "url") {
+        // Preserve the stdio parser's handling of HTTP-only metadata.
+        return .Ok(McpServerConfig { command, args, env })
     }
-    .Some(McpServerConfig { command, args, env, url, headers, timeout_ms })
+    if !command.trim().is_empty() || !args.is_empty() || !env.is_empty() {
+        return .Err("ambiguous stdio and HTTP settings")
+    }
+    let url = j_get_str(v, "url").trim().clone()
+    if !mcp_http_valid_url(url) { return .Err("missing or invalid url") }
+    let headers: Map<str, str> = Map.new()
+    if v.get_view("headers") is .Some(raw) {
+        let .Some(parsed) = mcp_parse_string_map(raw) else { return .Err("invalid headers") }
+        headers = parsed
+    }
+    for name in headers.keys_view() {
+        if !mcp_http_valid_header(name, headers.get(name) ?? "") { return .Err("invalid HTTP header") }
+    }
+    let timeout_ms: u64 = 0
+    if v.get_view("timeoutMs") is .Some(raw) {
+        let .Some(t) = raw.as_i64() else { return .Err("invalid timeoutMs") }
+        if t <= 0 || t > 600_000 { return .Err("invalid timeoutMs") }
+        timeout_ms = t.to_u64()
+    }
+    .Ok(McpServerConfig { url, headers, timeout_ms })
 }
 
-/// Parses one mcp.json document into its non-empty server entries.
-priv fn mcp_parse_config_file(root: view std.json.Value) -> Option<Vec<(str, McpServerConfig)>> {
+/// Parses one mcp.json document, skipping invalid entries with per-entry warnings.
+/// Returns None only when the document itself or mcpServers is structurally invalid.
+priv fn mcp_parse_config_file(root: view std.json.Value) -> Option<Vec<(str, McpServerConfig)>> needs { std.sys.Stdio } {
     if !root.is_object() {
         return .None
     }
@@ -269,12 +266,11 @@ priv fn mcp_parse_config_file(root: view std.json.Value) -> Option<Vec<(str, Mcp
                     match values[i] {
                         .Object { keys: sv_names, values: sv_cfgs } => {
                             for j in 0..sv_names.len() {
-                                if mcp_parse_server(sv_cfgs[j]) is .Some(sc) {
-                                    if !sc.command.trim().is_empty() || !sc.url.is_empty() {
-                                        entries.push((sv_names[j].clone(), sc))
-                                    }
-                                } else {
-                                    return .None
+                                match mcp_parse_server(sv_cfgs[j]) {
+                                    .Ok(sc) => entries.push((sv_names[j].clone(), sc)),
+                                    .Err(reason) => std.sys.Stdio.eprintln(
+                                        "warning: invalid mcp server ${std.text.escape_term_hazards(sv_names[j])}: $reason",
+                                    ),
                                 }
                             }
                         }
@@ -471,6 +467,36 @@ priv fn mcp_client_notify(mut c: McpClient, method: str, move params: std.json.V
     }
 }
 
+/// Re-establishes an expired HTTP session before an explicit tool call.
+/// A failed handshake leaves recovery pending; no tool call is sent.
+priv fn mcp_http_reinitialize(mut c: McpClient) needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
+    c.http_state.session = ""
+    c.http_state.version = ""
+    let init_params = j_obj([
+        ("protocolVersion", j_str("2025-06-18")),
+        ("capabilities", j_empty_obj()),
+        ("clientInfo", j_obj([
+            ("name", j_str("bmini")),
+            ("version", j_str(VERSION)),
+        ])),
+    ])
+    let result = mcp_client_rpc(mut c, "initialize", init_params, 10_000_000_000u64)?
+    let version = j_get_str(result, "protocolVersion")
+    if version != "2025-06-18" && version != "2025-03-26" {
+        fail err_msg("initialize: unsupported MCP protocol version")
+    }
+    c.http_state.version = version
+    let notify_res: std.Result<(), MiniError> = try {
+        .Ok(mcp_client_notify(mut c, "notifications/initialized", j_empty_obj())?)
+    } catch {
+        err => .Err(err)
+    }
+    match move notify_res {
+        .Ok(()) => { c.http_state.needs_init = false },
+        .Err(err) => fail err_msg("initialize: ${err.text()}"),
+    }
+}
+
 priv fn mcp_read_line(mut c: McpClient, deadline_ns: u64) -> Option<str> needs { std.sys.Process, std.sys.Clock } fails { MiniError } {
     let chunk = std.bytes.Bytes.with_capacity(4096)
     loop {
@@ -663,7 +689,7 @@ priv fn mcp_client_list_tools(mut c: McpClient) -> Vec<McpToolMeta> needs { std.
     entries
 }
 
-priv fn mcp_client_call_tool(mut c: McpClient, remote_name: str, args: std.json.Value) -> str needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
+priv fn mcp_client_call_tool(mut c: McpClient, remote_name: str, args: std.json.Value) -> std.json.Value needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
     let actual_args: std.json.Value = if args.is_null() {
         j_empty_obj()
     } else {
@@ -673,11 +699,10 @@ priv fn mcp_client_call_tool(mut c: McpClient, remote_name: str, args: std.json.
         ("name", j_str(remote_name)),
         ("arguments", move actual_args),
     ])
-    let raw = mcp_client_rpc(mut c, "tools/call", move params, 60_000_000_000u64)?
-    match mcp_format_call_result(raw) {
-        .Ok(s) => s,
-        .Err(e) => fail e,
+    if c.http_state.needs_init {
+        mcp_http_reinitialize(mut c)?
     }
+    mcp_client_rpc(mut c, "tools/call", move params, 60_000_000_000u64)?
 }
 
 // ============================================================================
@@ -881,15 +906,24 @@ pub fn mcp_call_tool(mut mgr: McpManager, full_name: str, args: std.json.Value) 
         }
         mgr.clients.swap(i, count - 1)
         let client = try { mgr.clients.pop_linear()? } catch { NotFound { .. } => fail err_msg("mcp server not found: $server") }
-        let call_res: std.Result<str, MiniError> = try {
+        let call_res: std.Result<std.json.Value, MiniError> = try {
             .Ok(mcp_client_call_tool(mut client, remote, args)?)
         } catch {
             e => .Err(e)
         }
+        // Record the expiry before returning the failed call to the caller.
+        if call_res is .Err(MiniError.Message { msg }) && msg == MCP_HTTP_SESSION_EXPIRED {
+            client.http_state.session = ""
+            client.http_state.version = ""
+            client.http_state.needs_init = true
+        }
         mgr.clients.push_linear(move client)
         mgr.clients.swap(i, count - 1)
         match move call_res {
-            .Ok(s) => return s,
+            .Ok(raw) => match mcp_format_call_result(raw) {
+                .Ok(s) => return s,
+                .Err(e) => fail e,
+            },
             .Err(e) => fail e,
         }
     }

@@ -387,7 +387,7 @@ priv fn run_interactive_entry(
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,
     resume: bool,
-) needs {
+) -> u8 needs {
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -656,8 +656,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         sess.model = cfg.model.clone()
         sess.provider = cfg.provider.clone()
         app.cfg = cfg
-        run_interactive_entry(mut app, mut sess, mut history, flags.resume)
-        return 0u8
+        return run_interactive_entry(mut app, mut sess, mut history, flags.resume)
     }
 
     if cfg_key_error(cfg.clone()) is .Some(e) {

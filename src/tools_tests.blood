@@ -847,3 +847,76 @@ test "TestTerminalSetup" {
         assert std.sys.Stdio.Capture.stderr_text()? == "restored\n"
     }
 }
+
+test "cancelled grep and glob do not start a built-in scan" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Env.Test, std.sys.Process.Test } {
+        scope {
+            let tok = std.tasks.scope_token()
+            tok.cancel()
+            assert std.tasks.scope_cancelled()
+            let args = j_obj([("pattern", j_str("needle")), ("path", j_str("/missing"))])
+            for grep in [true, false] {
+                let fallback: Result<str, MiniError> = try {
+                    .Ok(if grep { grep_fallback("needle", "/missing")? } else { glob_fallback("*.go", "/missing")? })
+                } catch { e => .Err(e) }
+                assert fallback is .Err(MiniError.Cancelled)
+                let tool: Result<str, MiniError> = try {
+                    .Ok(if grep { tool_grep(args)? } else { tool_glob(args)? })
+                } catch { e => .Err(e) }
+                assert tool is .Err(MiniError.Cancelled)
+            }
+        }
+    }
+}
+
+priv shareable service SearchCancelProbe {
+    fn start();
+    fn wait_started() -> bool;
+    fn finish();
+    fn wait_finished() -> bool;
+}
+
+priv layer SearchCancelProbeMem: SearchCancelProbe {
+    let started: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move started)
+    let finished: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move finished)
+    fn start() { started.notify_all() }
+    fn wait_started() -> bool { started.wait_timeout(2_000_000_000) }
+    fn finish() { finished.notify_all() }
+    fn wait_finished() -> bool { finished.wait_timeout(2_000_000_000) }
+}
+
+priv layer CancelledTraversalFs: std.sys.Fs needs { std.sys.Fs, SearchCancelProbe } {
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        assert dir == "/work"
+        SearchCancelProbe.start()
+        assert SearchCancelProbe.wait_finished()
+        std.sys.Fs.list(dir)?
+    }
+    ..
+}
+
+test "grep and glob abort an active traversal instead of returning partial results" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        agent_t_write("/work/a.go", "needle\n")?
+        agent_t_write("/work/sub/b.go", "needle\n")?
+        for grep in [true, false] {
+            provide { SearchCancelProbeMem, CancelledTraversalFs } {
+                scope {
+                    let scan = fork {
+                        let r: Result<str, MiniError> = try {
+                            .Ok(if grep { grep_fallback("needle", "/work")? } else { glob_fallback("*.go", "/work")? })
+                        } catch { e => .Err(e) }
+                        r is .Err(MiniError.Cancelled)
+                    }
+                    assert SearchCancelProbe.wait_started()
+                    let tok = std.tasks.scope_token()
+                    tok.cancel()
+                    SearchCancelProbe.finish()
+                    assert scan.join_ok()
+                }
+            }
+        }
+    }
+}

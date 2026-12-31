@@ -191,6 +191,8 @@ priv struct TtyApproval {
     code: str,
     input: Vec<u8> = [],
     invalid: bool = false,
+    paste: bool = false,
+    marker_at: u64 = 0,
     decision: Option<bool> = .None,
 }
 
@@ -482,22 +484,39 @@ priv fn tty_run_agent_plain(
     }
 }
 
-// Only the watcher reads stdin during a turn. Approval bytes never become follow-ups.
+// Approval bytes never enter the follow-up queue. An Esc starts a possible
+// paste marker; the watcher cancels if the rest does not arrive promptly.
 priv fn tty_approval_input(mut approval: TtyApproval, bytes: [u8]) -> bool {
     for b in bytes {
-        if b == 0x03u8 || b == 0x1bu8 || b == 0x04u8 {
+        if b == 0x03u8 || b == 0x04u8 {
             approval.decision = .Some(false)
             return true
         }
-    }
-    if approval.decision.is_some() { return false }
-    for b in bytes {
-        if b == '\r' || b == '\n' {
-            approval.decision = .Some(!approval.invalid && tty_bytes_to_str(approval.input) == approval.code)
-            break
+        if approval.marker_at != 0 {
+            let marker = if approval.paste { "\x1b[201~" } else { "\x1b[200~" }
+            if b != marker.byte(approval.marker_at) {
+                approval.decision = .Some(false)
+                return true
+            }
+            approval.marker_at += 1
+            if approval.marker_at == marker.len() {
+                approval.marker_at = 0
+                approval.paste = !approval.paste
+            }
+            continue
         }
-        if approval.input.len() >= approval.code.len() { approval.invalid = true }
-        else { approval.input.push(b) }
+        if b == 0x1bu8 {
+            approval.marker_at = 1
+            continue
+        }
+        if approval.decision.is_some() { continue }
+        if !approval.paste && (b == '\r' || b == '\n') {
+            approval.decision = .Some(!approval.invalid && tty_bytes_to_str(approval.input) == approval.code)
+        } else if approval.input.len() >= approval.code.len() {
+            approval.invalid = true
+        } else {
+            approval.input.push(b)
+        }
     }
     false
 }
@@ -531,7 +550,9 @@ priv fn tty_approve_tool(
     while !source.is_cancelled() && std.sys.Clock.now() < deadline {
         let decision = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> Option<bool> {
             if s.eof || s.stop { return .Some(false) }
-            if s.approval is .Some(a) { return a.decision }
+            if s.approval is .Some(a) {
+                return if a.marker_at == 0 { a.decision } else { .None }
+            }
             .Some(false)
         })
         if decision is .Some(answer) {
@@ -578,18 +599,19 @@ priv fn tty_watch_live_loop(
                 )
                 break
             }
-            let handled = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> bool {
+            let handled = std.sync.Shared.with_mutex(st, |mut s: TtyWatchState| -> Option<bool> {
                 if std.mem.take(mut s.approval) is .Some(a) {
                     let pending = move a
                     if tty_approval_input(mut pending, chunk.view_of()) { source.cancel() }
+                    let incomplete = pending.marker_at != 0
                     s.approval = .Some(move pending)
-                    return true
+                    return .Some(incomplete)
                 }
                 for i in 0..chunk.len() { s.raw.push(chunk.byte(i)) }
-                false
+                .None
             })
-            if handled {
-                escape_since = .None
+            if handled is .Some(incomplete) {
+                escape_since = if incomplete { .Some(std.sys.Clock.now()) } else { .None }
                 continue
             }
             let raw_now = std.sync.Shared.with_mutex<TtyWatchState, Vec<u8>>(
@@ -1169,12 +1191,13 @@ priv layer TtyOutput: std.sys.Stdio needs { std.sys.Stdio } {
 }
 
 /// Terminal session loop. Sets raw mode, then runs interactive_entry_with.
+/// Returns 1 when --confirm is set but terminal raw mode is unavailable.
 pub fn interactive_entry(
     mut app: AppState,
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,
     resume: bool,
-) needs {
+) -> u8 needs {
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1186,12 +1209,13 @@ pub fn interactive_entry(
     std.sys.Net,
     std.tasks.Tasks,
 } {
-    let mode = tty_terminal_setup()
-    defer tty_restore(mode)
+    let mode = sys_terminal_setup()
     if app.confirm_tools && mode.is_none() {
         tty_print_err("error: --confirm requires terminal raw mode")
-        return
+        return 1u8
     }
+    tty_write_out("\x1b[?2004h")
+    defer tty_restore(mode)
     let width = sys_term_width()
     let input = TtyInput.live()
     if mode is .Some(_) && (std.os.target() is .Linux || std.os.target() is .MacOs) {
@@ -1201,12 +1225,7 @@ pub fn interactive_entry(
     } else {
         interactive_entry_with(mut app, mut sess, mut history, resume, mut input, width, true)
     }
-}
-
-priv fn tty_terminal_setup() -> Option<std.sys.TtyMode> needs { std.sys.Stdio, std.sys.Tty } {
-    let mode = sys_terminal_setup()
-    tty_write_out("\x1b[?2004h")
-    mode
+    0u8
 }
 
 priv fn tty_restore(mode: Option<std.sys.TtyMode>) needs { std.sys.Stdio, std.sys.Tty } {

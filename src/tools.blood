@@ -1184,13 +1184,12 @@ priv fn cap_lines(s: str, max_lines: u64, unit: str) -> str {
     "${std.text.join(head, "\n")}\n…[${lines.len() - max_lines} more ${unit} truncated]"
 }
 
-priv fn collect_files(root: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+priv fn collect_files(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { MiniError } {
     let out: Vec<(str, str)> = []
     let stack: Vec<(str, str)> = [(root.clone(), "")]
     loop {
-        if stack.is_empty() {
-            break
-        }
+        if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
+        if stack.is_empty() { break }
         let item = stack.pop() ?? (root.clone(), "")
         let dir = item.0
         let prefix = item.1
@@ -1204,6 +1203,7 @@ priv fn collect_files(root: str) -> Vec<(str, str)> needs { std.sys.Fs } {
                 std.text.cmp(a.name, b.name)
             })
             for ei in 0..entries.len() {
+                if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
                 let e = entries[ei]
                 let rel = if prefix.is_empty() { e.name.clone() } else { "${prefix}/${e.name}" }
                 let full = join_path(dir, e.name)
@@ -1258,6 +1258,7 @@ pub fn grep_fallback(
     glob: str = "",
     ignore_case: bool = false,
 ) -> str needs { std.sys.Fs } fails { MiniError } {
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     let expr = if ignore_case { "(?i)${pattern}" } else { pattern.clone() }
     let re = try {
         regex.Matcher.compile(expr, regex.CompileOptions {})?
@@ -1272,12 +1273,18 @@ pub fn grep_fallback(
     let matches: Vec<str> = []
     let truncated = false
     if !(root_stat.kind is std.sys.FileKind.Dir) {
+        if std.tasks.scope_cancelled() {
+            fail MiniError.Cancelled
+        }
         let data = try { std.sys.Fs.read(root)? } catch {
             std.sys.IoError { .. } => fail err_msg("cannot read: ${root}")
         }
         if !is_binary_bytes(data.view_of()) {
             let lines = scan_lines(std.text.from_utf8_lossy(data))
             for i in 0..lines.len() {
+                if std.tasks.scope_cancelled() {
+                    fail MiniError.Cancelled
+                }
                 if regex.find(re, lines[i]) is .Some(_) {
                     if matches.len() >= 200u64 {
                         truncated = true
@@ -1288,11 +1295,10 @@ pub fn grep_fallback(
             }
         }
     } else {
-        let files = collect_files(root)
+        let files = collect_files(root)?
         for fi in 0..files.len() {
-            if truncated {
-                break
-            }
+            if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
+            if truncated { break }
             let full = files[fi].0
             let rel = files[fi].1
             if !glob.is_empty() && !glob_match(glob, rel) {
@@ -1310,6 +1316,7 @@ pub fn grep_fallback(
                 }
                 let lines = scan_lines(std.text.from_utf8_lossy(data))
                 for i in 0..lines.len() {
+                    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
                     if regex.find(re, lines[i]) is .Some(_) {
                         if matches.len() >= 200u64 {
                             truncated = true
@@ -1324,6 +1331,9 @@ pub fn grep_fallback(
             }
         }
     }
+    if std.tasks.scope_cancelled() {
+        fail MiniError.Cancelled
+    }
     if matches.is_empty() {
         return "(no matches)"
     }
@@ -1335,6 +1345,7 @@ pub fn grep_fallback(
 }
 
 pub fn glob_fallback(pattern: str, root: str = ".") -> str needs { std.sys.Fs } fails { MiniError } {
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     let st = try {
         std.sys.Fs.stat(root)?
     } catch {
@@ -1342,8 +1353,9 @@ pub fn glob_fallback(pattern: str, root: str = ".") -> str needs { std.sys.Fs } 
     }
     let paths: Vec<str> = []
     if st.kind is std.sys.FileKind.Dir {
-        let files = collect_files(root)
+        let files = collect_files(root)?
         for fi in 0..files.len() {
+            if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
             let full = files[fi].0
             let rel = files[fi].1
             if glob_match(pattern, rel) {
@@ -1356,6 +1368,9 @@ pub fn glob_fallback(pattern: str, root: str = ".") -> str needs { std.sys.Fs } 
             let display = if root == "." { "." } else { to_slash(root) }
             paths.push(display)
         }
+    }
+    if std.tasks.scope_cancelled() {
+        fail MiniError.Cancelled
     }
     if paths.is_empty() {
         return "(no files)"
@@ -1405,6 +1420,7 @@ priv fn try_external_grep(req: ExternalGrepRequest, ignore_case: bool) -> Option
     } catch {
         std.sys.IoError { .. } => Option.None,
     }
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     if out_opt is .None {
         return .None
     }
@@ -1762,7 +1778,9 @@ pub fn tool_grep(args: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs, s
     let root = if root_arg.is_empty() { "." } else { root_arg }
     let glob = j_get_str(args, "glob")
     let ignore_case = j_get_bool(args, "ignore_case")
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     let (kind, bin) = find_search_bin()
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     let req = ExternalGrepRequest { kind, bin, pattern, root, glob }
     if !req.bin.is_empty() {
         let ext = try_external_grep(req, ignore_case)?
@@ -1777,9 +1795,13 @@ pub fn tool_glob(args: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs, s
     let pattern = j_get_str(args, "pattern")
     let root_arg = j_get_str(args, "path")
     let root = if root_arg.is_empty() { "." } else { root_arg }
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     let (_, bin) = find_search_bin()
+    if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
     if !bin.is_empty() {
-        if try_external_glob(bin, pattern, root) is .Some(out) {
+        let ext = try_external_glob(bin, pattern, root)
+        if std.tasks.scope_cancelled() { fail MiniError.Cancelled }
+        if ext is .Some(out) {
             return out
         }
     }

@@ -1,11 +1,14 @@
 namespace bmini
 
+priv const MCP_HTTP_SESSION_EXPIRED: str = "MCP HTTP session expired; the next call will reconnect"
+
 priv struct McpHttpState {
     priv url: str = ""
     priv headers: Map<str, str> = Map.new()
     priv timeout_ms: u64 = 0
     priv session: str = ""
     priv version: str = ""
+    priv needs_init: bool = false
 }
 
 priv fn mcp_http_valid_url(url: str) -> bool {
@@ -119,7 +122,7 @@ priv fn mcp_http_post(mut c: McpHttpState, message: std.json.Value, id: Option<i
     let (status, headers, body) = http.OpenedResponse.into_parts(mcp_http_open(req)?)
     defer http.Client.close_body_quiet(move body)
     if status == 404 && !c.session.is_empty() {
-        fail err_msg("MCP HTTP session unavailable; reconnect before trying again")
+        fail err_msg(MCP_HTTP_SESSION_EXPIRED)
     }
     let .Some(wanted) = id else {
         if status != 202 { fail err_msg("MCP HTTP notification: HTTP $status") }

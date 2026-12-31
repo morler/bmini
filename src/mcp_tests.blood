@@ -135,6 +135,37 @@ test "mcp invalid config warns and later configs still load" {
     }
 }
 
+test "mcp invalid entries warn individually and do not drop valid entries" {
+    let env = std.sys.EnvMap.from([("HOME", "/home/u")]) ?? std.sys.EnvMap.empty()
+    provide { std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/proj/.bmini")?
+        std.sys.write_text(
+            "/proj/.bmini/mcp.json",
+            r#"{"mcpServers":{"bad_url":{"url":"http://mcp.example.com/mcp"},"stdio_compat":{"command":"python3","headers":42,"timeoutMs":"legacy metadata"},"bad_timeout":{"url":"https://mcp.example.com/mcp","timeoutMs":0},"bad_header":{"url":"https://mcp.example.com/mcp","headers":{"MCP-SESSION-ID":"fixture-secret"}},"bad_ambiguous":{"url":"https://mcp.example.com/mcp","command":"python3"},"good":{"command":"ok","args":["--a"],"env":{"K":"V"}}}}"#,
+        )?
+        let cfgs = mcp_load_configs("/proj", true)
+        assert cfgs.len() == 2
+        assert cfgs.contains("stdio_compat")
+        assert cfgs.contains("good")
+        let sc = cfgs.get("stdio_compat") ?? McpServerConfig {}
+        assert sc.command == "python3"
+        assert sc.url.is_empty()
+        assert sc.headers.is_empty()
+        assert sc.timeout_ms == 0
+        let good = cfgs.get("good") ?? McpServerConfig {}
+        assert good.command == "ok"
+        assert good.args.len() == 1
+        assert (good.env.get("K") ?? "") == "V"
+        let err_text = std.sys.Stdio.Capture.stderr_text()?
+        for name in ["bad_url", "bad_timeout", "bad_header", "bad_ambiguous"] {
+            assert err_text.contains("warning: invalid mcp server ${name}")
+        }
+        assert !err_text.contains("fixture-secret")
+        assert !err_text.contains("stdio_compat")
+        assert !err_text.contains("good")
+    }
+}
+
 test "mcp json-rpc response extraction filters ids and errors" {
     let ok_resp = j_parse(r#"{"jsonrpc":"2.0","id":1,"result":{"ok":true,"n":7}}"#)?
     match mcp_extract_response(ok_resp, 1) {
