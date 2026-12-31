@@ -1,0 +1,116 @@
+namespace bmini
+
+priv fn prompt_t_write(path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path_dir(path))?
+    std.sys.Fs.write(path, std.bytes.of_str(content))?
+}
+
+test "expand prompt template placeholders once" {
+    // $1, $2 and $@ expand; a missing $3 becomes empty.
+    assert expand_prompt_template("Review $1 and $2 ($3) all: $@", ["a", "b"]) == "Review a and b () all: a b"
+    // Inserted argument text is not re-scanned: $1 containing $2 stays literal.
+    assert expand_prompt_template("x $1 y", ["$2", "z"]) == "x $2 y"
+    // $@ with no arguments is empty; $10 is $1 followed by a literal 0.
+    assert expand_prompt_template("[$@]", []) == "[]"
+    assert expand_prompt_template("$10", ["one"]) == "one0"
+    // $ followed by a non-placeholder digit or letter stays literal.
+    assert expand_prompt_template("cost $$x and $$0", []) == "cost $$x and $$0"
+    assert expand_prompt_template("trailing $$", []) == "trailing $$"
+    // $9 with nine arguments, $9 missing with eight arguments.
+    assert expand_prompt_template("$9", ["1", "2", "3", "4", "5", "6", "7", "8", "9"]) == "9"
+    assert expand_prompt_template("[$9]", ["1", "2", "3", "4", "5", "6", "7", "8"]) == "[]"
+    // $@ joins on a single space even when arguments were given separated.
+    assert prompt_args("  alpha   beta\t\ngamma ") == ["alpha", "beta", "gamma"]
+    assert prompt_args("") == []
+    assert expand_prompt_template("all: $@", prompt_args("alpha beta")) == "all: alpha beta"
+}
+
+test "discover prompt templates precedence and trust" {
+    provide { std.sys.Env.Test, std.sys.SystemFs, std.sys.Random.Live } {
+        let root: std.r#test.TempDir = std.r#test.TempDir.with_prefix("mini-prompts-discovery")?
+        defer { std.r#test.TempDir.close_quiet(move root) }
+        let base = std.r#test.TempDir.path(root)
+        let home = std.path.join(base, "home")
+        let proj = std.path.join(base, "proj")
+        let sub = std.path.join(proj, "sub")
+        std.sys.Env.Test.set("HOME", home)
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.make_dir_all(sub)?
+        std.sys.Fs.make_dir_all(std.path.join(proj, ".git"))?
+
+        // Personal templates: ~/.bmini wins over ~/.config/bmini wins over
+        // legacy ~/.config/mini; non-.md files and subdirectories ignored.
+        prompt_t_write(std.path.join(home, ".bmini/prompts/shared.md"), "personal bmini")?
+        prompt_t_write(std.path.join(home, ".bmini/prompts/notes.txt"), "ignored")?
+        prompt_t_write(std.path.join(home, ".bmini/prompts/sub/nested.md"), "ignored")?
+        prompt_t_write(std.path.join(home, ".config/bmini/prompts/shared.md"), "config bmini")?
+        prompt_t_write(std.path.join(home, ".config/bmini/prompts/config-only.md"), "config only")?
+        prompt_t_write(std.path.join(home, ".config/mini/prompts/shared.md"), "legacy")?
+        prompt_t_write(std.path.join(home, ".config/mini/prompts/legacy-only.md"), "legacy only")?
+
+        // Project template only visible when trusted.
+        prompt_t_write(std.path.join(proj, ".bmini/prompts/shared.md"), "project shared")?
+        prompt_t_write(std.path.join(proj, ".bmini/prompts/proj-only.md"), "project only")?
+        let secret = std.path.join(home, "outside.md")
+        let link = std.path.join(proj, ".bmini/prompts/link.md")
+        prompt_t_write(secret, "outside the project")?
+        std.sys.Fs.symlink(secret, link)?
+        assert load_prompt_template(link) is .None
+        assert find_prompt_template(sub, "link", true) is .None
+
+        let untrusted = discover_prompts(sub, false)
+        assert untrusted.len() == 3
+        let names: Vec<str> = []
+        for t in untrusted {
+            names.push(t.name.clone())
+        }
+        assert names == ["shared", "config-only", "legacy-only"]
+        if find_prompt_template(sub, "shared", false) is .Some(t) {
+            assert t.path == std.path.join(home, ".bmini/prompts/shared.md")
+            assert t.source == "~/.bmini"
+        } else {
+            assert false
+        }
+        assert find_prompt_template(sub, "proj-only", false) is .None
+        assert find_prompt_template(sub, "missing", false) is .None
+
+        let trusted = discover_prompts(sub, true)
+        assert trusted.len() == 4
+        if find_prompt_template(sub, "shared", true) is .Some(t) {
+            assert t.path == std.path.join(proj, ".bmini/prompts/shared.md")
+            assert t.source == ".bmini"
+        } else {
+            assert false
+        }
+        if find_prompt_template(sub, "proj-only", true) is .Some(t) {
+            if load_prompt_template(t.path) is .Some(body) {
+                assert body == "project only"
+            } else {
+                assert false
+            }
+        } else {
+            assert false
+        }
+
+        // Trust gate uses the project trust store.
+        assert !is_project_trusted(sub)
+        trust_project(sub)?
+        assert is_project_trusted(sub)
+        if resolve_prompt_template(sub, "/proj-only") is .None { assert false }
+        if resolve_prompt_template(sub, "/shared") is .None { assert false }
+        assert resolve_prompt_template(sub, "/help") is .None
+        assert resolve_prompt_template(sub, "/nope") is .None
+        assert resolve_prompt_template(sub, "shared") is .None
+        untrust_project(sub)?
+        assert resolve_prompt_template(sub, "/proj-only") is .None
+        if resolve_prompt_template(sub, "/shared") is .None { assert false }
+        assert prompt_template_names(sub, false).contains("/shared")
+        assert !prompt_template_names(sub, false).contains("/proj-only")
+        let outside_dir = std.path.join(base, "outside")
+        let sub_prompts = std.path.join(sub, ".bmini/prompts")
+        prompt_t_write(std.path.join(outside_dir, "escaped.md"), "not trusted")?
+        std.sys.Fs.make_dir_all(std.path.parent(sub_prompts) ?? sub)?
+        std.sys.Fs.symlink(outside_dir, sub_prompts)?
+        assert find_prompt_template(sub, "escaped", true) is .None
+    }
+}

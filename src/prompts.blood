@@ -1,0 +1,185 @@
+namespace bmini
+
+// ============================================================================
+// Markdown prompt templates: personal (~/.bmini/prompts/<name>.md) and,
+// for trusted projects only, project (.bmini/prompts/<name>.md) templates.
+// A template expands $1..$9 and $@ once into a plain prompt; it never runs
+// commands. Built-in slash commands win: callers check cmd_canonical first.
+// ============================================================================
+
+/// One discovered prompt template: its slash name and file path.
+@derive(Eq)
+pub struct PromptTemplate {
+    pub name: str = ""
+    pub path: str = ""
+    pub source: str = "",
+}
+
+/// Expand $1..$9 (positional arguments, missing ones become empty) and $@
+/// (all arguments joined by a single space) in template body, exactly once:
+/// inserted argument text is never re-scanned for placeholders.
+pub fn expand_prompt_template(body: str, args: Vec<str>) -> str {
+    let out = std.bytes.Bytes.with_capacity(body.len())
+    let i: u64 = 0
+    while i < body.len() {
+        let b = body.byte(i)
+        if b != 36u8 {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        if i + 1 < body.len() {
+            let n = body.byte(i + 1)
+            if n >= 49u8 && n <= 57u8 {
+                let idx = (n - 49u8).to_u64()
+                if idx < args.len() {
+                    out.push_str(args[idx])
+                }
+                i += 2
+                continue
+            }
+            if n == 64u8 {
+                out.push_str(std.text.join(args, " "))
+                i += 2
+                continue
+            }
+        }
+        // Bare $ or $ followed by anything else stays literal.
+        out.push_byte(36u8)
+        i += 1
+    }
+    out.to_str() ?? body.clone()
+}
+
+/// Split an argument string on whitespace into positional arguments.
+pub fn prompt_args(rest: str) -> Vec<str> {
+    std.text.split_whitespace(rest)
+}
+
+/// Prompt template directories with their source labels, highest priority
+/// first: project .bmini (only when include_project), then personal
+/// ~/.bmini/prompts, the legacy ~/.config/mini/prompts and
+/// ~/.config/bmini/prompts. The new ~/.config/bmini/prompts wins over the
+/// legacy one, mirroring the skill/config precedence.
+pub fn prompt_template_dirs(cwd: str, include_project: bool) -> Vec<(str, str)> needs { std.sys.Env, std.sys.Fs } {
+    let home = home_dir()
+    let out: Vec<(str, str)> = []
+    if include_project && !cwd.is_empty() {
+        let root = trust_root(cwd)
+        for d in project_walk_dirs(cwd) {
+            let dir = std.path.join(d, ".bmini/prompts")
+            if is_subpath(root, dir) {
+                out.push((dir, ".bmini"))
+            }
+        }
+    }
+    if home != "." {
+        out.push((std.path.join(home, ".bmini/prompts"), "~/.bmini"))
+        out.push((std.path.join(home, ".config/bmini/prompts"), "~/.config/bmini"))
+        out.push((std.path.join(home, ".config/mini/prompts"), "~/.config/mini"))
+    }
+    out
+}
+
+/// Prompt template files in one directory: <dir>/<name>.md only (no
+/// subdirectories), names taken from the file stem.
+pub fn scan_prompt_dir(dir: str, source: str) -> Vec<PromptTemplate> needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { .. } => return [],
+    }
+    let names: Vec<str> = []
+    for e in entries {
+        names.push(e.name.clone())
+    }
+    names.sort()
+    let out: Vec<PromptTemplate> = []
+    for entry_name in move names {
+        if entry_name.starts_with(".") {
+            continue
+        }
+        if !entry_name.ends_with(".md") {
+            continue
+        }
+        let full = std.path.join(dir, entry_name)
+        let st = try { std.sys.Fs.lstat(full)? } catch {
+            std.sys.IoError { .. } => continue
+        }
+        if !(st.kind is .File) {
+            continue
+        }
+        if rfind_byte(entry_name, 46u8) is .Some(dot) {
+            let stem_view: view str = entry_name[0..dot]
+            let stem = stem_view.to_owned()
+            if stem.is_empty() {
+                continue
+            }
+            out.push(PromptTemplate { name: stem, path: full, source: source.clone() })
+        }
+    }
+    out
+}
+
+/// Discover prompt templates for cwd. include_project gates project
+/// .bmini/prompts on trust; the first directory wins on name collisions.
+pub fn discover_prompts(cwd: str, include_project: bool) -> Vec<PromptTemplate> needs { std.sys.Env, std.sys.Fs } {
+    let seen: Map<str, bool> = Map.new()
+    let out: Vec<PromptTemplate> = []
+    for entry in prompt_template_dirs(cwd, include_project) {
+        for t in scan_prompt_dir(entry.0, entry.1) {
+            if seen.contains(t.name) {
+                continue
+            }
+            seen.insert(t.name.clone(), true)
+            out.push(t.clone())
+        }
+    }
+    out
+}
+
+/// Find a prompt template by bare name (without the leading slash).
+pub fn find_prompt_template(cwd: str, name: str, include_project: bool) -> Option<PromptTemplate> needs { std.sys.Env, std.sys.Fs } {
+    for t in discover_prompts(cwd, include_project) {
+        if t.name == name {
+            return .Some(t.clone())
+        }
+    }
+    .None
+}
+
+/// Read a regular template without following a final symlink or blocking on a FIFO.
+pub fn load_prompt_template(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let limit: u64 = 65536
+        let data = std.sys.Fs.read_regular_bounded_nofollow(path, limit + 1)?
+        if data.len() > limit { return .None }
+        .Some(data.to_str()?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Names ("/<name>") of all prompt templates visible for cwd, for slash
+/// completion and menus. Project templates appear only when trusted.
+pub fn prompt_template_names(cwd: str, include_project: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    for t in discover_prompts(cwd, include_project) {
+        out.push("/${t.name}")
+    }
+    out
+}
+
+/// Resolve a slash word to a prompt template for cwd. Returns .None for
+/// built-in commands, non-slash words and unknown names. Project
+/// templates load only when the project is trusted.
+pub fn resolve_prompt_template(cwd: str, word: str) -> Option<PromptTemplate> needs { std.sys.Env, std.sys.Fs } {
+    if !word.starts_with("/") {
+        return .None
+    }
+    let bare_view: view str = word[1..word.len()]
+    let bare = bare_view.to_owned()
+    if bare.is_empty() || !cmd_canonical(word).is_empty() {
+        return .None
+    }
+    find_prompt_template(cwd, bare, is_project_trusted(cwd))
+}

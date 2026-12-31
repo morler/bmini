@@ -1445,3 +1445,84 @@ test "undo command reports restored and removed files" {
         assert std.sys.Stdio.Capture.stderr_text()?.contains("nothing to undo")
     }
 }
+
+test "prompt template expands to a plain prompt" {
+    provide {
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+        std.sys.Clock.Test,
+        std.sys.Net.Live,
+        http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let tpl = "/home/u/.bmini/prompts/review.md"
+        std.sys.Fs.make_dir_all(path_dir(tpl))?
+        std.sys.Fs.write(
+            tpl,
+            std.bytes.of_str("Review $1: $@\nThen check $2.\n"),
+        )?
+        let app = AppState { cfg: Config { provider: "opencode", key: "k" } }
+        let sess = SessionState {}
+        let history: Vec<std.json.Value> = []
+        let out = cmd_exec(mut app, mut sess, mut history, "/review src/a.blood src/b.blood")
+        assert out == CmdOutcome.RunPrompt { text: "Review src/a.blood: src/a.blood src/b.blood\nThen check src/b.blood.\n" }
+        assert history.len() == 1
+        assert session_content(history[0].clone()) == "Review src/a.blood: src/a.blood src/b.blood\nThen check src/b.blood.\n"
+        assert http.ClientStubCtrl.request_count() == 0u64
+        let literal_tpl = "/home/u/.bmini/prompts/literal.md"
+        std.sys.Fs.write(literal_tpl, std.bytes.of_str("$1"))?
+        let literal = cmd_exec(mut app, mut sess, mut history, "/literal /quit")
+        assert literal == CmdOutcome.RunPrompt { text: "/quit" }
+        assert session_content(history[1].clone()) == "/quit"
+        history.truncate(1)
+
+        // Built-in commands win over a template with the same name.
+        let help_tpl = "/home/u/.bmini/prompts/help.md"
+        std.sys.Fs.make_dir_all(path_dir(help_tpl))?
+        std.sys.Fs.write(help_tpl, std.bytes.of_str("template body"))?
+        std.sys.Stdio.Capture.clear_stderr()
+        let out2 = cmd_exec(mut app, mut sess, mut history, "/help")
+        assert out2 == CmdOutcome.Handled
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("/model")
+        assert history.len() == 1
+    }
+}
+
+test "prompt template blocks without key and honors project trust" {
+    provide {
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+        std.sys.Clock.Test,
+        std.sys.Net.Live,
+        http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let tpl = "/home/u/.bmini/prompts/summary.md"
+        std.sys.Fs.make_dir_all(path_dir(tpl))?
+        std.sys.Fs.write(tpl, std.bytes.of_str("Summarize $1"))?
+        let app = AppState {
+            cfg: Config { provider: "openrouter", base_url: "http://127.0.0.1:1", model: "m", key: "" },
+        }
+        let sess = SessionState {}
+        let history: Vec<std.json.Value> = []
+        let out = cmd_exec(mut app, mut sess, mut history, "/summary thing")
+        assert out == CmdOutcome.Handled
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("no API key")
+        assert history.is_empty()
+
+        // Project template is not loaded while the folder is untrusted.
+        std.sys.Fs.make_dir_all("/proj/.bmini/prompts")?
+        std.sys.Fs.write("/proj/.bmini/prompts/projtpl.md", std.bytes.of_str("Project $1"))?
+        std.sys.Env.Test.set("PWD", "/proj")
+        let app2 = AppState { cfg: Config { provider: "opencode", key: "k" } }
+        let history2: Vec<std.json.Value> = []
+        let out2 = cmd_exec(mut app2, mut sess, mut history2, "/projtpl hello")
+        assert out2 == CmdOutcome.Handled
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unknown command /projtpl")
+        assert history2.is_empty()
+    }
+}

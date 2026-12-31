@@ -126,14 +126,17 @@ test "tty TestStatusText" {
 }
 
 test "tty TestSlashNamesComplete" {
-    let names = cmd_all_names()
-    for name in ["/model", "/thinking", "/effort", "/login", "/logout", "/settings", "/skills",
-        "/new", "/clear", "/resume", "/name", "/session", "/status", "/fork", "/clone", "/compact",
-        "/undo", "/copy", "/export", "/reload", "/hotkeys", "/code", "/reasoning", "/show-thinking",
-        "/help", "/quit", "/exit"] {
-        assert tty_t_contains(names, name)
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        tty_t_setup_env()
+        let names = cmd_all_names()
+        for name in ["/model", "/thinking", "/effort", "/login", "/logout", "/settings", "/skills",
+            "/new", "/clear", "/resume", "/name", "/session", "/status", "/fork", "/clone", "/compact",
+            "/undo", "/copy", "/export", "/reload", "/hotkeys", "/code", "/reasoning", "/show-thinking",
+            "/help", "/quit", "/exit"] {
+            assert tty_t_contains(names, name)
+        }
+        assert !tty_t_contains(names, "/think")
     }
-    assert !tty_t_contains(names, "/think")
 }
 
 test "tty TestSlashEffortAndThink" {

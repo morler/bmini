@@ -305,6 +305,12 @@ request work outside goal mode.
 A line starting with `!` runs the rest as a shell command, shows its output and
 adds it to the conversation, without calling the model.
 
+To add a prompt template, save a Markdown file such as `review.md` in
+`~/.bmini/prompts` or `~/.config/bmini/prompts`, then enter `/review src/main.blood`.
+Trusted projects can use `.bmini/prompts`. `$1` through `$9` refer to individual
+whitespace-separated arguments, and `$@` inserts them all. Expansion produces a
+model prompt, not a shell or slash command. Built-in commands always win.
+
 ## Sessions and instruction files
 
 Sessions are stored as one JSON file per session in

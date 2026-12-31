@@ -113,14 +113,19 @@ pub fn cmd_defs() -> Vec<CmdDef> {
     ]
 }
 
-/// Every menu label and alias, for slashNames and Tab completion.
-pub fn cmd_all_names() -> Vec<str> {
+/// Every menu label and alias, for slashNames and Tab completion, plus
+/// visible prompt template names (project templates only when trusted).
+pub fn cmd_all_names() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let out: Vec<str> = []
     for s in cmd_defs() {
         out.push(s.name.clone())
         for a in s.aliases {
             out.push(a.clone())
         }
+    }
+    let cwd = current_dir()
+    for n in prompt_template_names(cwd, is_project_trusted(cwd)) {
+        if !out.contains(n) { out.push(n.clone()) }
     }
     out
 }
@@ -1879,6 +1884,22 @@ pub fn cmd_exec(
     if canon == "/hotkeys" {
         cmd_hotkeys()
         return CmdOutcome.Handled
+    }
+    // Built-ins handled above win over prompt templates. A template only
+    // expands into a plain prompt (RunPrompt), never a command dispatch.
+    if resolve_prompt_template(current_dir(), word) is .Some(tpl) {
+        if load_prompt_template(tpl.path) is .Some(body) {
+            if cfg_key_error(app.cfg) is .Some(e) {
+                cmd_err(e)
+                return CmdOutcome.Handled
+            }
+            let expanded = expand_prompt_template(body, prompt_args(rest))
+            history.push(j_obj([
+                ("role", j_str("user")),
+                ("content", j_str(expanded)),
+            ]))
+            return CmdOutcome.RunPrompt { text: expanded }
+        }
     }
     cmd_print_err("unknown command ${word} (try /help)")
     CmdOutcome.Handled
