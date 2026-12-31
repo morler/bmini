@@ -961,6 +961,216 @@ test "TestRunAgentStreamingToolCalls" {
     }
 }
 
+priv fn agent_t_resp_item(id: str, call_id: str, name: str, args_json: str) -> std.json.Value {
+    j_obj([
+        ("id", j_str(id)),
+        ("type", j_str("function_call")),
+        ("call_id", j_str(call_id)),
+        ("name", j_str(name)),
+        ("arguments", j_str(args_json)),
+    ])
+}
+
+priv fn agent_t_length_tool_reply(
+    call_id: str,
+    name: str,
+    args_json: str,
+    prompt_tokens: i64,
+    completion_tokens: i64,
+) -> http.StubReply {
+    let fn_obj = j_obj([
+        ("name", j_str(name)),
+        ("arguments", j_str(args_json)),
+    ])
+    let tc = j_obj([
+        ("index", j_int(0i64)),
+        ("id", j_str(call_id)),
+        ("type", j_str("function")),
+        ("function", fn_obj),
+    ])
+    let first = j_obj([
+        ("choices", j_list([j_obj([("delta", j_obj([
+            ("content", j_str("partial answer")),
+            ("tool_calls", j_list([tc])),
+        ]))])])),
+    ])
+    let second = j_obj([
+        ("choices", j_list([j_obj([("delta", j_obj([("content", j_str(""))])), ("finish_reason", j_str("length"))])])),
+        ("usage", j_obj([
+            ("prompt_tokens", j_int(prompt_tokens)),
+            ("completion_tokens", j_int(completion_tokens)),
+        ])),
+    ])
+    let body = "data: ${j_encode(first)}\n\ndata: ${j_encode(second)}\n\ndata: [DONE]\n\n"
+    http.StubReply.Ok {
+        status: 200u16,
+        headers: http.ClientHeaders.new(),
+        body: std.bytes.of_str(body),
+    }
+}
+
+priv fn agent_t_incomplete_tool_reply(
+    call_id: str,
+    name: str,
+    args_json: str,
+    prompt_tokens: i64,
+    completion_tokens: i64,
+) -> http.StubReply {
+    let text_delta = j_obj([
+        ("type", j_str("response.output_text.delta")),
+        ("delta", j_str("partial answer")),
+    ])
+    let added = j_obj([
+        ("type", j_str("response.output_item.added")),
+        ("output_index", j_int(0i64)),
+        ("item", agent_t_resp_item("fc_${call_id}", call_id, name, args_json)),
+    ])
+    let done_item = j_obj([
+        ("type", j_str("response.output_item.done")),
+        ("output_index", j_int(0i64)),
+        ("item", agent_t_resp_item("fc_${call_id}", call_id, name, args_json)),
+    ])
+    let incomplete = j_obj([
+        ("type", j_str("response.incomplete")),
+        ("response", j_obj([
+            ("status", j_str("incomplete")),
+            ("usage", j_obj([
+                ("input_tokens", j_int(prompt_tokens)),
+                ("output_tokens", j_int(completion_tokens)),
+            ])),
+        ])),
+    ])
+    let body = "data: ${j_encode(text_delta)}\n\ndata: ${j_encode(added)}\n\ndata: ${j_encode(done_item)}\n\ndata: ${j_encode(incomplete)}\n\n"
+    http.StubReply.Ok {
+        status: 200u16,
+        headers: http.ClientHeaders.new(),
+        body: std.bytes.of_str(body),
+    }
+}
+
+test "TestRunAgentLengthFinishDoesNotExecuteTools" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        AgentTSeqCtlMem,
+        AgentTSeqClient,
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
+    } {
+        let read_args = j_encode(j_obj([("path", j_str("/work/secret.txt"))]))
+        AgentTSeqCtl.push(agent_t_length_tool_reply("c1", "read", read_args, 10i64, 2i64))
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+        }
+        let mgr = McpManager {}
+        let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("read it"))]),
+        ]
+        let run_err: Option<MiniError> = try {
+            run_agent(mut app, mut mgr, mut history)?
+            Option.None
+        } catch {
+            e => Option.Some(e)
+        }
+        mcp_close_all(move mgr)
+        assert run_err is .None
+        // Truncated reply ends the turn with its text only: no tool result, no second request.
+        assert history.len() == 2u64
+        assert j_get_str(history[1], "role") == "assistant"
+        assert j_get_str(history[1], "content") == "partial answer"
+        assert !j_has(history[1], "tool_calls")
+        assert http.ClientStubCtrl.request_count() == 1u64
+        assert !std.sys.Fs.exists("/work/secret.txt")?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert out == "partial answer\n"
+        assert !err.contains("● read")
+    }
+}
+
+test "TestRunAgentIncompleteResponsesDoesNotExecuteTools" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        AgentTSeqCtlMem,
+        AgentTSeqClient,
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
+    } {
+        let read_args = j_encode(j_obj([("path", j_str("/work/secret.txt"))]))
+        AgentTSeqCtl.push(agent_t_incomplete_tool_reply("c1", "read", read_args, 10i64, 2i64))
+        let app = AppState {
+            cfg: Config { provider: "codex", base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+        }
+        let mgr = McpManager {}
+        let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("read it"))]),
+        ]
+        let run_err: Option<MiniError> = try {
+            run_agent(mut app, mut mgr, mut history)?
+            Option.None
+        } catch {
+            e => Option.Some(e)
+        }
+        mcp_close_all(move mgr)
+        assert run_err is .None
+        assert history.len() == 2u64
+        assert j_get_str(history[1], "role") == "assistant"
+        assert j_get_str(history[1], "content") == "partial answer"
+        assert !j_has(history[1], "tool_calls")
+        assert http.ClientStubCtrl.request_count() == 1u64
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs[0].url == "http://local.test/responses"
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out == "partial answer\n"
+    }
+}
+
+test "TestSubagentLengthFinishReturnsTextWithoutExecutingTools" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        AgentTSeqCtlMem,
+        AgentTSeqClient,
+        std.sys.MemFs,
+        std.sys.Env.Fixed(move env),
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+    } {
+        let read_args = j_encode(j_obj([("path", j_str("/work/secret.txt"))]))
+        AgentTSeqCtl.push(agent_t_length_tool_reply("r1", "read", read_args, 6i64, 2i64))
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+        }
+        let mgr = McpManager {}
+        let res: Result<str, MiniError> = try {
+            Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true)?)
+        } catch {
+            e => Result.Err(e)
+        }
+        mcp_close_all(move mgr)
+        assert res is .Ok(_)
+        let answer = match res {
+            .Ok(s) => s,
+            .Err(_) => "",
+        }
+        assert answer == "partial answer"
+        assert http.ClientStubCtrl.request_count() == 1u64
+    }
+}
+
 test "TestRunAgentWriteUndo" {
     let env = agent_t_env("/home/agent")?
     provide {

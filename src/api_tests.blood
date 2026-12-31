@@ -83,6 +83,32 @@ test "parse stream tool calls and usage" {
     assert result.usage.last_input == 315
 }
 
+test "parse stream length finish drops tool calls but keeps text" {
+    let fn_obj = j_obj([
+        ("name", j_str("read")),
+        ("arguments", j_str("{\"path\":\"a.go\"}")),
+    ])
+    let tc = j_obj([
+        ("index", j_int(0i64)),
+        ("id", j_str("call-trunc")),
+        ("type", j_str("function")),
+        ("function", fn_obj),
+    ])
+    let first = j_obj([
+        ("choices", j_list([j_obj([("delta", j_obj([
+            ("content", j_str("partial")),
+            ("tool_calls", j_list([tc])),
+        ]))])])),
+    ])
+    let second = j_obj([
+        ("choices", j_list([j_obj([("delta", j_obj([])), ("finish_reason", j_str("length"))])])),
+    ])
+    let s: str = "data: ${j_encode(first)}\ndata: ${j_encode(second)}\ndata: [DONE]\n"
+    let result: StreamResult = parse_stream_sse(s, api_test_noop, api_test_noop)?
+    assert result.text == "partial"
+    assert result.calls.is_empty()
+}
+
 test "parse stream preserves sparse tool call indexes across batches" {
     let s = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"later\"},{\"index\":0,\"id\":\"first\"}]}}]}\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"{}\"}},{\"index\":-1,\"id\":\"ignored\"}]}}]}\ndata: [DONE]\n"
     let result = parse_stream_sse(s, api_test_noop, api_test_noop)?
@@ -178,6 +204,14 @@ test "parse responses stream parses reasoning text calls and usage" {
     assert result.usage.last_input == 120
     assert got_text.len() == 2u64 && got_text[0] == "hello " && got_text[1] == "world"
     assert got_reason.len() == 1u64 && got_reason[0] == "thinking..."
+}
+
+test "parse responses stream incomplete drops tool calls but keeps text" {
+    let s: str = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_42\",\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"a.go\\\"}\"}}\n\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}}\n"
+    let result: StreamResult = parse_responses_stream_sse(s, api_test_noop, api_test_noop)?
+    assert result.text == "partial"
+    assert result.calls.is_empty()
+    assert result.usage.input == 7 && result.usage.output == 3
 }
 
 test "parse responses stream failed and error events" {
