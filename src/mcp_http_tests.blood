@@ -1,0 +1,86 @@
+namespace bmini
+
+priv fn mcp_test_http_reply(headers: http.ClientHeaders, text: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200, headers: headers.clone(), body: std.bytes.of_str(text) }
+}
+
+priv fn mcp_test_http_setup() needs { AgentTSeqCtl } fails { http.InvalidHeader } {
+    let json = http.ClientHeaders.new()
+    json.set("Content-Type", "Application/JSON; charset=utf-8")?
+    json.set("Mcp-Session-Id", "fixture-session")?
+    AgentTSeqCtl.push(mcp_test_http_reply(json, r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}"#))
+    AgentTSeqCtl.push(http.StubReply.Ok { status: 202 })
+    let sse = http.ClientHeaders.new()
+    sse.set("Content-Type", "text/event-stream")?
+    AgentTSeqCtl.push(mcp_test_http_reply(sse, ": keepalive\r\n\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":99,\"result\":{}}\r\n\r\nevent: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\r\ndata: \"result\":{\"tools\":[{\"name\":\"echo\"}]}}\r\n\r\n"))
+}
+
+test "mcp streamable HTTP lifecycle JSON SSE and no replay after disconnect" {
+    let env = std.sys.EnvMap.from([("HOME", "/home/u")]) ?? std.sys.EnvMap.empty()
+    provide {
+        std.sys.Host,
+        http.Client.Stub(http.ClientStubConfig.empty().with_chunk_size(3)), AgentTSeqCtlMem,
+    } {
+        provide { std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Stdio.Capture, AgentTSeqClient } {
+            std.sys.Fs.make_dir_all("/project/.bmini")?
+            std.sys.write_text("/project/.bmini/mcp.json", r#"{"mcpServers":{"remote":{"url":"https://mcp.example.com/mcp?fixture-query","headers":{"Authorization":"Bearer fixture-private"},"timeoutMs":1234}}}"#)?
+            let ignored = mcp_init("/project", false)
+            assert mcp_list_tools(ignored).is_empty()
+            mcp_close_all(move ignored)
+            assert http.ClientStubCtrl.request_count() == 0
+
+            mcp_test_http_setup()?
+            let mgr = mcp_init("/project", true)
+            assert mcp_find_tool(mgr, "mcp_remote_echo").is_some()
+            let json = http.ClientHeaders.new()
+            json.set("Content-Type", "application/json") ?? ()
+            AgentTSeqCtl.push(mcp_test_http_reply(json, r#"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"你好"}]}}"#))
+            assert test_result_value(test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())) == "你好"
+
+            let sse = http.ClientHeaders.new()
+            sse.set("Content-Type", "text/event-stream") ?? ()
+            AgentTSeqCtl.push(http.StubReply.BodyErr {
+                headers: sse,
+                prefix: std.bytes.of_str(r#"data: {"jsonrpc":"2.0","id":4,"#),
+                kind: http.RequestError.Transport("fixture-private"),
+            })
+            let interrupted = test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())
+            assert test_result_text(interrupted) == "MCP HTTP response interrupted"
+            let redirect = http.ClientHeaders.new()
+            redirect.set("Location", "https://other.example/mcp") ?? ()
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 307, headers: redirect })
+            assert test_result_text(test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())) == "MCP HTTP request: HTTP 307"
+            AgentTSeqCtl.push(http.StubReply.Err { kind: http.RequestError.Timeout(http.TimeoutPhase.Header) })
+            assert test_result_text(test_mcp_call(mut mgr, "mcp_remote_echo", j_empty_obj())) == "MCP HTTP timeout"
+            let reqs = http.ClientStubCtrl.requests()
+            assert reqs.len() == 7
+            for req in reqs {
+                assert (req.headers.get("Authorization") ?? "") == "Bearer fixture-private"
+                assert (req.headers.get("Accept") ?? "") == "application/json, text/event-stream"
+                assert req.timeout.total_ms == 1234
+            }
+            assert !reqs[0].headers.contains("Mcp-Session-Id")
+            assert (reqs[1].headers.get("Mcp-Session-Id") ?? "") == "fixture-session"
+            assert (reqs[2].headers.get("MCP-Protocol-Version") ?? "") == "2025-06-18"
+            AgentTSeqCtl.push(http.StubReply.Ok { status: 204 })
+            mcp_close_all(move mgr)
+            let all = http.ClientStubCtrl.requests()
+            assert all.len() == 8
+            assert all[7].method == http.Method.Delete
+            assert (all[7].headers.get("Mcp-Session-Id") ?? "") == "fixture-session"
+            assert http.ClientStubCtrl.open_body_count() == 0
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+        }
+    }
+}
+
+test "mcp HTTP configuration rejects reserved headers and ambiguous transports" {
+    let mixed = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","command":"python3"}"#)?
+    assert mcp_parse_server(mixed).is_none()
+    let unsafe_header = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","headers":{"MCP-SESSION-ID":"injected"}}"#)?
+    assert mcp_parse_server(unsafe_header).is_none()
+    let insecure = std.json.Value.parse(r#"{"url":"http://mcp.example.com/mcp"}"#)?
+    assert mcp_parse_server(insecure).is_none()
+    let bad_timeout = std.json.Value.parse(r#"{"url":"https://mcp.example.com/mcp","timeoutMs":0}"#)?
+    assert mcp_parse_server(bad_timeout).is_none()
+}

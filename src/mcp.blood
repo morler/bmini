@@ -4,20 +4,24 @@ namespace bmini
 // MCP (Model Context Protocol) stdio client
 // ============================================================================
 
-/// One stdio MCP server entry from `mcp.json`.
+/// One MCP server entry from `mcp.json`.
 pub struct McpServerConfig {
     pub command: str = ""
     pub args: Vec<str> = []
     pub env: Map<str, str> = Map.new()
+    pub url: str = ""
+    pub headers: Map<str, str> = Map.new()
+    pub timeout_ms: u64 = 0
 }
 
-/// One live stdio MCP server connection.
+/// One live MCP server connection.
 pub linear struct McpClient {
     pub name: str = ""
     pub next_id: i64 = 0
     pub closed: bool = false
-    priv child: std.sys.IoChild
+    priv child: Option<std.sys.IoChild> = .None
     priv rx: Vec<u8> = []
+    priv http_state: McpHttpState = McpHttpState {}
 }
 
 /// All active MCP servers and the tools discovered from them.
@@ -167,7 +171,7 @@ priv fn mcp_parse_args(v: view std.json.Value) -> Option<Vec<str>> {
     }
 }
 
-priv fn mcp_parse_env(v: view std.json.Value) -> Option<Map<str, str>> {
+priv fn mcp_parse_string_map(v: view std.json.Value) -> Option<Map<str, str>> {
     let env: Map<str, str> = Map.new()
     if v.is_null() {
         return .Some(env)
@@ -194,6 +198,9 @@ priv fn mcp_parse_server(v: view std.json.Value) -> Option<McpServerConfig> {
     let command = ""
     let args: Vec<str> = []
     let env: Map<str, str> = Map.new()
+    let url = ""
+    let headers: Map<str, str> = Map.new()
+    let timeout_ms: u64 = 0
     match v {
         .Object { keys, values } => {
             for i in 0..keys.len() {
@@ -213,17 +220,37 @@ priv fn mcp_parse_server(v: view std.json.Value) -> Option<McpServerConfig> {
                         return .None
                     }
                 } else if key == "env" {
-                    if mcp_parse_env(values[i]) is .Some(parsed) {
+                    if mcp_parse_string_map(values[i]) is .Some(parsed) {
                         env = parsed
                     } else {
                         return .None
                     }
+                } else if key == "url" {
+                    let .Some(u) = values[i].as_str() else { return .None }
+                    url = u.trim().clone()
+                    if !mcp_http_valid_url(url) { return .None }
+                } else if key == "headers" {
+                    let .Some(h) = mcp_parse_string_map(values[i]) else { return .None }
+                    headers = h
+                } else if key == "timeoutMs" {
+                    let .Some(t) = values[i].as_i64() else { return .None }
+                    if t <= 0 || t > 600_000 { return .None }
+                    timeout_ms = t.to_u64()
                 }
             }
         }
         _ => return .None
     }
-    .Some(McpServerConfig { command, args, env })
+    if !url.is_empty() {
+        if !command.trim().is_empty() || !args.is_empty() || !env.is_empty() { return .None }
+        for name in headers.keys_view() {
+            let value = headers.get(name) ?? ""
+            if !mcp_http_valid_header(name, value) { return .None }
+        }
+    } else if !headers.is_empty() || timeout_ms != 0 {
+        return .None
+    }
+    .Some(McpServerConfig { command, args, env, url, headers, timeout_ms })
 }
 
 /// Parses one mcp.json document into its non-empty server entries.
@@ -243,7 +270,7 @@ priv fn mcp_parse_config_file(root: view std.json.Value) -> Option<Vec<(str, Mcp
                         .Object { keys: sv_names, values: sv_cfgs } => {
                             for j in 0..sv_names.len() {
                                 if mcp_parse_server(sv_cfgs[j]) is .Some(sc) {
-                                    if !sc.command.trim().is_empty() {
+                                    if !sc.command.trim().is_empty() || !sc.url.is_empty() {
                                         entries.push((sv_names[j].clone(), sc))
                                     }
                                 } else {
@@ -411,36 +438,40 @@ priv fn mcp_format_call_result(result: std.json.Value) -> std.Result<str, MiniEr
 // Live client: process I/O and JSON-RPC
 // ============================================================================
 
-priv fn mcp_write_json(mut c: McpClient, value: std.json.Value) fails { MiniError } {
+priv fn mcp_write_json(mut c: McpClient, value: std.json.Value) needs { std.sys.Process } fails { MiniError } {
     let text = j_encode(value)
     let bytes = std.bytes.Bytes.with_capacity(text.len() + 1)
     bytes.push_str(text)
     bytes.push_byte(10u8)
-    try {
-        c.child.write_all(bytes.view_of())?
-    } catch {
+    let child = c.child.take()
+    let .Some(io) = move child else { fail err_msg("mcp server closed") }
+    let res = try io.write_all(bytes.view_of())
+    let old = std.mem.replace<Option<std.sys.IoChild>>(mut c.child, .Some(move io))
+    match move old {
+        .None => (),
+        .Some(extra) => extra.abort(),
+    }
+    try { res? } catch {
         std.sys.IoError { .. } => fail err_msg("mcp write failed")
     }
 }
 
-priv fn mcp_client_notify(mut c: McpClient, method: str, move params: std.json.Value) fails { MiniError } {
+priv fn mcp_client_notify(mut c: McpClient, method: str, move params: std.json.Value) needs { std.sys.Process, http.Client } fails { MiniError } {
     if c.closed {
         fail err_msg("mcp server closed")
     }
-    if params.is_null() {
-        let msg = j_obj([("jsonrpc", j_str("2.0")), ("method", j_str(method))])
+    let msg = j_obj([("jsonrpc", j_str("2.0")), ("method", j_str(method))])
+    if !params.is_null() {
+        msg = j_set(move msg, "params", move params)
+    }
+    if c.http_state.url.is_empty() {
         mcp_write_json(mut c, msg)?
     } else {
-        let msg = j_obj([
-            ("jsonrpc", j_str("2.0")),
-            ("method", j_str(method)),
-            ("params", move params),
-        ])
-        mcp_write_json(mut c, msg)?
+        let _ = mcp_http_post(mut c.http_state, msg, .None, 10_000)?
     }
 }
 
-priv fn mcp_read_line(mut c: McpClient, deadline_ns: u64) -> Option<str> needs { std.sys.Clock } fails { MiniError } {
+priv fn mcp_read_line(mut c: McpClient, deadline_ns: u64) -> Option<str> needs { std.sys.Process, std.sys.Clock } fails { MiniError } {
     let chunk = std.bytes.Bytes.with_capacity(4096)
     loop {
         if mcp_find_newline(c.rx.view_of()) is .Some(idx) {
@@ -462,10 +493,13 @@ priv fn mcp_read_line(mut c: McpClient, deadline_ns: u64) -> Option<str> needs {
             fail err_msg("mcp timeout")
         }
         chunk.clear()
-        let read: std.Result<u64, std.sys.IoError> = try {
-            .Ok(c.child.read_stdout_within(mut chunk, deadline_ns - now)?)
-        } catch {
-            e => .Err(e)
+        let child = c.child.take()
+        let .Some(io) = move child else { fail err_msg("mcp server closed") }
+        let read = try io.read_stdout_within(mut chunk, deadline_ns - now)
+        let old = std.mem.replace<Option<std.sys.IoChild>>(mut c.child, .Some(move io))
+        match move old {
+            .None => (),
+            .Some(extra) => extra.abort(),
         }
         match move read {
             .Ok(n) => {
@@ -498,7 +532,7 @@ priv fn mcp_read_line(mut c: McpClient, deadline_ns: u64) -> Option<str> needs {
     }
 }
 
-priv fn mcp_client_rpc(mut c: McpClient, method: str, move params: std.json.Value, timeout_ns: u64) -> std.json.Value needs { std.sys.Clock } fails { MiniError } {
+priv fn mcp_client_rpc(mut c: McpClient, method: str, move params: std.json.Value, timeout_ns: u64) -> std.json.Value needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
     if c.closed {
         fail err_msg("mcp server closed")
     }
@@ -510,6 +544,9 @@ priv fn mcp_client_rpc(mut c: McpClient, method: str, move params: std.json.Valu
         ("method", j_str(method)),
         ("params", move params),
     ])
+    if !c.http_state.url.is_empty() {
+        return mcp_http_post(mut c.http_state, req, .Some(id), timeout_ns / 1_000_000)?
+    }
     mcp_write_json(mut c, req)?
     let deadline = now_mono_ns() + timeout_ns
     loop (rounds: u64 = 0) {
@@ -598,7 +635,7 @@ priv fn mcp_parse_tool(server: str, item: view std.json.Value) -> std.Result<std
     }))
 }
 
-priv fn mcp_client_list_tools(mut c: McpClient) -> Vec<McpToolMeta> needs { std.sys.Clock } fails { MiniError } {
+priv fn mcp_client_list_tools(mut c: McpClient) -> Vec<McpToolMeta> needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
     let raw = mcp_client_rpc(mut c, "tools/list", j_empty_obj(), 10_000_000_000u64)?
     if !raw.is_object() {
         fail err_msg("invalid tools/list result")
@@ -626,7 +663,7 @@ priv fn mcp_client_list_tools(mut c: McpClient) -> Vec<McpToolMeta> needs { std.
     entries
 }
 
-priv fn mcp_client_call_tool(mut c: McpClient, remote_name: str, args: std.json.Value) -> str needs { std.sys.Clock } fails { MiniError } {
+priv fn mcp_client_call_tool(mut c: McpClient, remote_name: str, args: std.json.Value) -> str needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
     let actual_args: std.json.Value = if args.is_null() {
         j_empty_obj()
     } else {
@@ -670,12 +707,15 @@ priv fn mcp_close_child(move child: std.sys.IoChild) needs { std.sys.Process } {
     }
 }
 
-priv fn mcp_client_close(move c: McpClient) needs { std.sys.Process } {
-    let McpClient { name: _, next_id: _, closed: _, child, rx: _ } = move c
-    mcp_close_child(move child)
+priv fn mcp_client_close(move c: McpClient) needs { std.sys.Process, http.Client } {
+    let McpClient { name: _, next_id: _, closed: _, child, rx: _, http_state } = move c
+    match move child {
+        .Some(io) => mcp_close_child(move io),
+        .None => mcp_http_close(http_state),
+    }
 }
 
-priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { MiniError } {
+priv fn mcp_start_stdio(sc: McpServerConfig) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { MiniError } {
     let cmd = std.sys.command(sc.command)
     for a in sc.args {
         std.sys.arg(mut cmd, a)
@@ -695,20 +735,22 @@ priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { st
     }
     let opts = std.sys.SpawnOptions.piped()
     opts.stderr = std.sys.Stream.Null
-    let child = try {
+    try {
         std.sys.spawn_io(cmd, opts)?
     } catch {
         std.sys.IoError { kind, .. } => fail err_msg("spawn ${sc.command}: ${kind.message()}")
     }
+}
+
+priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { std.sys.Process, std.sys.Env, std.sys.Clock, http.Client } fails { MiniError } {
+    let child: Option<std.sys.IoChild> = if sc.url.is_empty() { .Some(mcp_start_stdio(sc)?) } else { .None }
     let client = McpClient {
         name: name.clone(),
-        next_id: 0,
-        closed: false,
         child,
-        rx: [],
+        http_state: McpHttpState { url: sc.url.clone(), headers: sc.headers.clone(), timeout_ms: sc.timeout_ms },
     }
     let init_params = j_obj([
-        ("protocolVersion", j_str("2024-11-05")),
+        ("protocolVersion", j_str(if sc.url.is_empty() { "2024-11-05" } else { "2025-06-18" })),
         ("capabilities", j_empty_obj()),
         ("clientInfo", j_obj([
             ("name", j_str("bmini")),
@@ -721,7 +763,16 @@ priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { st
         e => .Err(e)
     }
     match move init_res {
-        .Ok(_) => (),
+        .Ok(result) => {
+            if !sc.url.is_empty() {
+                let version = j_get_str(result, "protocolVersion")
+                if version != "2025-06-18" && version != "2025-03-26" {
+                    mcp_client_close(move client)
+                    fail err_msg("initialize: unsupported MCP protocol version")
+                }
+                client.http_state.version = version
+            }
+        }
         .Err(e) => {
             mcp_client_close(move client)
             fail err_msg("initialize: ${e.text()}")
@@ -732,12 +783,15 @@ priv fn mcp_start_client(name: str, sc: McpServerConfig) -> McpClient needs { st
     } catch {
         e => .Err(e)
     }
-    let _ = notify_res
+    if notify_res is .Err(e) && !sc.url.is_empty() {
+        mcp_client_close(move client)
+        fail err_msg("initialize: ${e.text()}")
+    }
     client
 }
 
 /// Closes any active MCP servers and starts those configured for `cwd`.
-pub fn mcp_init(cwd: str, trusted: bool) -> McpManager needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+pub fn mcp_init(cwd: str, trusted: bool) -> McpManager needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, http.Client } {
     let manager = McpManager {}
     let cfgs = mcp_load_configs(cwd, trusted)
     if cfgs.is_empty() {
@@ -781,7 +835,7 @@ pub fn mcp_init(cwd: str, trusted: bool) -> McpManager needs { std.sys.Process, 
 }
 
 /// Closes all active MCP servers and clears discovered tools.
-pub fn mcp_close_all(move mgr: McpManager) needs { std.sys.Process } {
+pub fn mcp_close_all(move mgr: McpManager) needs { std.sys.Process, http.Client } {
     let McpManager { clients, tools: _ } = move mgr
     clients.drain_with { move client =>
         mcp_client_close(move client)
@@ -813,7 +867,7 @@ priv fn mcp_tool_schema(mgr: McpManager, full_name: str) -> Option<std.json.Valu
 }
 
 /// Calls a discovered MCP tool by its full namespaced name.
-pub fn mcp_call_tool(mut mgr: McpManager, full_name: str, args: std.json.Value) -> str needs { std.sys.Clock } fails { MiniError } {
+pub fn mcp_call_tool(mut mgr: McpManager, full_name: str, args: std.json.Value) -> str needs { std.sys.Process, std.sys.Clock, http.Client } fails { MiniError } {
     let tool = match mcp_find_tool(mgr, full_name) {
         .Some(t) => t,
         .None => fail err_msg("unknown mcp tool: $full_name"),
@@ -821,26 +875,23 @@ pub fn mcp_call_tool(mut mgr: McpManager, full_name: str, args: std.json.Value) 
     let server = tool.server
     let remote = tool.orig_name
     let count = mgr.clients.len()
-    loop (k: u64 = 0) {
-        if k >= count {
-            fail err_msg("mcp server not found: $server")
+    for i in 0..count {
+        if mgr.clients.view_linear()[i].name != server {
+            continue
         }
+        mgr.clients.swap(i, count - 1)
         let client = try { mgr.clients.pop_linear()? } catch { NotFound { .. } => fail err_msg("mcp server not found: $server") }
-        if client.name != server {
-            mgr.clients.push_linear(move client)
-            continue(k + 1)
-        }
         let call_res: std.Result<str, MiniError> = try {
             .Ok(mcp_client_call_tool(mut client, remote, args)?)
         } catch {
             e => .Err(e)
         }
         mgr.clients.push_linear(move client)
+        mgr.clients.swap(i, count - 1)
         match move call_res {
             .Ok(s) => return s,
             .Err(e) => fail e,
         }
-        continue(k + 1)
     }
-    ""
+    fail err_msg("mcp server not found: $server")
 }

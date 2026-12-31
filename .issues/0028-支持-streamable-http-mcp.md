@@ -1,13 +1,14 @@
 ---
 id: 28
 title: 支持 Streamable HTTP MCP
-status: open
+status: closed
 priority: medium
 labels:
     - feature
 created: "2026-12-31"
 updated: "2026-12-31"
-change: puknknqyzownpxlzsrrnkvoxkwouxwun
+closed: "2026-12-31"
+change: xtxztvtkrsstwszzulswmswptnurzrxo
 ---
 
 来源：Vein 特性对照。建议排序：第 10 项（P2）。

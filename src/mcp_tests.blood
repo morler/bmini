@@ -277,7 +277,7 @@ priv fn mock_mcp_script() -> str {
     std.text.join(lines, "\n")
 }
 
-priv fn test_mcp_call(mut mgr: McpManager, full_name: str, args: std.json.Value) -> std.Result<str, MiniError> needs { std.sys.Clock } {
+priv fn test_mcp_call(mut mgr: McpManager, full_name: str, args: std.json.Value) -> std.Result<str, MiniError> needs { std.sys.Clock, http.Client, std.sys.Process } {
     try {
         .Ok(mcp_call_tool(mut mgr, full_name, args)?)
     } catch {
@@ -300,7 +300,7 @@ priv fn test_result_value(r: std.Result<str, MiniError>) -> str {
 }
 
 test "mcp stdio client end to end" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.Client.Stub(http.ClientStubConfig.empty()) } {
         let home = std.r#test.TempDir.with_prefix("mini-mcp-home-")?
         let home_path = home.path()
         defer std.r#test.TempDir.close_quiet(move home)

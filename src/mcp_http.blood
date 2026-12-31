@@ -1,0 +1,162 @@
+namespace bmini
+
+priv struct McpHttpState {
+    priv url: str = ""
+    priv headers: Map<str, str> = Map.new()
+    priv timeout_ms: u64 = 0
+    priv session: str = ""
+    priv version: str = ""
+}
+
+priv fn mcp_http_valid_url(url: str) -> bool {
+    if !url.starts_with("https://") || url.contains("#") {
+        return false
+    }
+    try {
+        let parsed = std.url.parse(url)?
+        parsed.username().is_empty() && parsed.password().is_empty()
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}
+
+priv fn mcp_http_valid_header(name: str, value: str) -> bool {
+    let lower = std.text.ascii_lower_str(name)
+    match lower {
+        "accept" | "content-type" | "mcp-session-id" | "mcp-protocol-version" | "connection" | "upgrade" | "proxy-authorization" => false,
+        _ => http.is_valid_request_header(name, value),
+    }
+}
+
+priv fn mcp_http_request(c: McpHttpState, method: http.Method, default_ms: u64) -> http.ClientRequest fails { MiniError } {
+    let t = if c.timeout_ms == 0 { default_ms } else { c.timeout_ms }
+    let req = http.ClientRequest.new(method, c.url).with_timeout(http.ClientTimeout {
+        connect_ms: t, headers_ms: t, total_ms: t, idle_ms: t,
+    })
+    try {
+        for name in c.headers.keys_view() {
+            if c.headers.get_view(name) is .Some(value) {
+                req = req.with_header(name, value)?
+            }
+        }
+        req = req.with_header("Accept", "application/json, text/event-stream")?
+        if !c.session.is_empty() {
+            req = req.with_header("Mcp-Session-Id", c.session)?
+        }
+        if !c.version.is_empty() {
+            req = req.with_header("MCP-Protocol-Version", c.version)?
+        }
+    } catch {
+        _ => fail err_msg("invalid MCP HTTP request header"),
+    }
+    req
+}
+
+priv fn mcp_http_open(req: http.ClientRequest) -> http.OpenedResponse needs { http.Client } fails { MiniError } {
+    // Never attach retry or redirect middleware to these requests.
+    try { http.Client.open(req)? } catch {
+        http.ClientError.Request { kind: http.RequestError.Timeout(_), .. } => fail err_msg("MCP HTTP timeout"),
+        _ => fail err_msg("MCP HTTP request failed"),
+    }
+}
+
+priv fn mcp_http_response(text: str, id: i64) -> Option<std.json.Value> fails { MiniError } {
+    let rpc = std.json.Value.parse(text) ?? j_null()
+    if j_get_str(rpc, "jsonrpc") != "2.0" || j_has(rpc, "method") {
+        return .None
+    }
+    match mcp_extract_response(rpc, id) {
+        .Some(.Ok(result)) if j_has(rpc, "result") => .Some(result),
+        .Some(.Err(_)) => fail err_msg("MCP HTTP JSON-RPC error"),
+        _ => .None,
+    }
+}
+
+priv fn mcp_http_read(mut body: http.BodyHandle, id: i64, sse: bool) -> std.json.Value needs { http.Client } fails { MiniError } {
+    let parser = http.SseParser.new()
+    let out: Vec<u8> = []
+    let size: u64 = 0
+    loop {
+        let chunk = try { http.Client.read_body(mut body, 65_536)? } catch {
+            http.ClientError.Request { kind: http.RequestError.Timeout(_), .. } => fail err_msg("MCP HTTP timeout"),
+            _ => fail err_msg("MCP HTTP response interrupted"),
+        }
+        size += chunk.data.len()
+        if size > 8_388_608 {
+            fail err_msg("MCP HTTP response too large")
+        }
+        if sse {
+            let at: u64 = 0
+            while at < chunk.data.len() {
+                let event = try { parser.step(chunk.data.view_of(), mut at)? } catch {
+                    http.BadReply { .. } => fail err_msg("invalid MCP SSE event"),
+                }
+                if event is .Some(ev) {
+                    if ev.event == "message" {
+                        if mcp_http_response(ev.data, id)? is .Some(result) { return result }
+                    }
+                }
+            }
+        } else {
+            out.push_bytes(chunk.data.view_of())
+        }
+        if chunk.done {
+            break
+        }
+        if chunk.data.is_empty() {
+            fail err_msg("MCP HTTP response interrupted")
+        }
+    }
+    if !sse {
+        let text = std.text.from_utf8(out) ?? ""
+        if mcp_http_response(text, id)? is .Some(result) { return result }
+    }
+    fail err_msg("MCP HTTP response missing matching JSON-RPC result")
+}
+
+priv fn mcp_http_post(mut c: McpHttpState, message: std.json.Value, id: Option<i64>, default_ms: u64) -> std.json.Value needs { http.Client } fails { MiniError } {
+    let req = mcp_http_request(c, http.Method.Post, default_ms)?.with_json_body(j_encode(message))
+    let (status, headers, body) = http.OpenedResponse.into_parts(mcp_http_open(req)?)
+    defer http.Client.close_body_quiet(move body)
+    if status == 404 && !c.session.is_empty() {
+        fail err_msg("MCP HTTP session unavailable; reconnect before trying again")
+    }
+    let .Some(wanted) = id else {
+        if status != 202 { fail err_msg("MCP HTTP notification: HTTP $status") }
+        return j_null()
+    }
+    if status != 200 { fail err_msg("MCP HTTP request: HTTP $status") }
+    if c.version.is_empty() {
+        if headers.get("Mcp-Session-Id") is .Some(session) {
+            if session.is_empty() { fail err_msg("invalid MCP HTTP session ID") }
+            for b in std.bytes.of_str(session) {
+                if b < 0x21 || b > 0x7e { fail err_msg("invalid MCP HTTP session ID") }
+            }
+            c.session = session
+        }
+    }
+    let ct = std.text.ascii_lower_str(headers.get("Content-Type") ?? "")
+    let end = ct.find(";") ?? ct.len()
+    let media = ct[0..end].trim()
+    if media != "application/json" && media != "text/event-stream" {
+        fail err_msg("unsupported MCP HTTP response content type")
+    }
+    mcp_http_read(mut body, wanted, media == "text/event-stream")?
+}
+
+priv fn mcp_http_close(c: McpHttpState) needs { http.Client } {
+    if c.session.is_empty() { return }
+    // Session deletion is best effort; do not apply long tool timeouts at shutdown.
+    let closed: Result<(), MiniError> = try {
+        let state = c.clone()
+        state.timeout_ms = 1_000
+        let req = mcp_http_request(state, http.Method.Delete, 1_000)?
+        let (status, _headers, body) = http.OpenedResponse.into_parts(mcp_http_open(req)?)
+        let _ = status
+        http.Client.close_body_quiet(move body)
+        .Ok(())
+    } catch {
+        e => .Err(e),
+    }
+    let _ = closed
+}

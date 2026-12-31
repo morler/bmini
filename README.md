@@ -208,15 +208,27 @@ hostnames and enforces its own network policy. Requests without a
 proxy or bypassed by `NO_PROXY` keep using the built-in HTTP client. This
 does not change model or update requests.
 
-Additional tools can be loaded from stdio MCP servers configured in
+Additional tools can be loaded from stdio or Streamable HTTP MCP servers configured in
 `~/.config/bmini/mcp.json` (falling back to the legacy `~/.config/mini/mcp.json`)
 or (for trusted folders) `.bmini/mcp.json` or the legacy `.mini/mcp.json`:
 
     {
       "mcpServers": {
-        "name": { "command": "npx", "args": ["-y", "server-pkg"], "env": {} }
+        "local": { "command": "npx", "args": ["-y", "server-pkg"], "env": {} },
+        "remote": {
+          "url": "https://mcp.example.com/mcp",
+          "headers": { "Authorization": "Bearer YOUR_TOKEN" },
+          "timeoutMs": 30000
+        }
       }
     }
+
+A remote entry uses `url` instead of `command`, and the endpoint must use HTTPS
+with a public address. `headers` and `timeoutMs` are optional; the timeout
+applies per request (default 10 seconds for setup and discovery, 60 seconds
+for tool calls). The client accepts JSON and SSE responses to POST requests.
+It does not follow redirects or replay tool calls after a disconnect. Keep any
+config file containing credentials private.
 
 In prompts, `@path` attaches files, directories or images (PNG, JPEG, GIF, WebP)
 directly to your message, `@clipboard` attaches a clipboard screenshot, and Tab
