@@ -772,6 +772,7 @@ pub fn interactive_loop_with(
     std.tasks.Tasks,
 } {
     let initial = ""
+    let cut: Vec<u32> = []
     loop {
         let menu = cmd_menu_items()
         let names = cmd_all_names()
@@ -787,6 +788,7 @@ pub fn interactive_loop_with(
             menu,
             names,
             specs,
+            mut cut,
         )
         initial = ""
         match res {

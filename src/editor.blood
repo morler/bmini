@@ -322,20 +322,9 @@ pub fn ed_word_right(buf: [u32], pos: u64) -> u64 {
     ed_snap(buf, i)
 }
 
-pub fn ed_kill_line(buf: [u32], pos: u64) -> Vec<u32> {
-    let p = if pos > buf.len() { buf.len() } else { pos }
-    let mut_end = ed_line_end(buf, p)
-    if p == mut_end && mut_end < buf.len() {
-        mut_end += 1
-    }
-    let out: Vec<u32> = []
-    for i in 0..p {
-        out.push(buf[i])
-    }
-    for i in mut_end..buf.len() {
-        out.push(buf[i])
-    }
-    out
+priv fn ed_kill_end(buf: [u32], pos: u64) -> u64 {
+    let end = ed_line_end(buf, pos)
+    if pos == end && end < buf.len() { end + 1 } else { end }
 }
 
 pub fn ed_word_bounds(buf: [u32], pos: u64) -> (u64, u64) {
@@ -1067,6 +1056,7 @@ pub fn read_line(
     menu: [EditorMenuItem],
     command_names: [str],
     arg_specs: [EditorArgSpec],
+    mut cut: Vec<u32>,
 ) -> EditorResult needs { std.sys.Stdio, std.sys.Fs } {
     let state = EditorState.new(prompt, initial, history, width, menu, command_names, arg_specs)
     state.redraw(mut sink)
@@ -1116,7 +1106,11 @@ pub fn read_line(
                 state.from_hist = false
             }
         } else if b == 0x15 || (b == 0x03 && state.buf.len() > 0) {
-            state.buf.clear()
+            if b == 0x15 && state.buf.len() > 0 {
+                cut = std.mem.take(mut state.buf)
+            } else {
+                state.buf.clear()
+            }
             state.pos = 0
             state.from_hist = false
         } else if b == 0x03 || (b == 0x04 && state.buf.len() == 0) {
@@ -1140,6 +1134,10 @@ pub fn read_line(
                 i -= 1
             }
             if i != state.pos {
+                cut.clear()
+                for at in i..state.pos {
+                    cut.push(state.buf[at])
+                }
                 state.buf = ed_replace_range(state.buf, i, state.pos, [])
                 state.pos = i
                 state.from_hist = false
@@ -1169,9 +1167,19 @@ pub fn read_line(
             }
             state.from_hist = false
         } else if b == 0x0b {
-            let nb = ed_kill_line(state.buf, state.pos)
-            if nb.len() != state.buf.len() {
-                state.buf = nb
+            let end = ed_kill_end(state.buf, state.pos)
+            if end != state.pos {
+                cut.clear()
+                for at in state.pos..end {
+                    cut.push(state.buf[at])
+                }
+                state.buf = ed_replace_range(state.buf, state.pos, end, [])
+                state.from_hist = false
+            }
+        } else if b == 0x19 {
+            if cut.len() > 0 {
+                state.buf = ed_replace_range(state.buf, state.pos, state.pos, cut)
+                state.pos = ed_snap(state.buf, state.pos + cut.len())
                 state.from_hist = false
             }
         } else if b == 0x0c {
@@ -1327,6 +1335,7 @@ priv fn read_line_from_bytes(
 ) -> (EditorResult, str) needs { std.sys.Stdio, std.sys.Fs } {
     let sink = EditorSink {}
     let at: u64 = 0
+    let cut: Vec<u32> = []
     let res = read_line(
         { =>
             if at < input.len() {
@@ -1345,6 +1354,7 @@ priv fn read_line_from_bytes(
         menu,
         command_names,
         arg_specs,
+        mut cut,
     )
     (res, sink.buf.to_str() ?? "")
 }
