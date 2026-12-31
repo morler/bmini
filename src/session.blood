@@ -308,7 +308,7 @@ pub fn session_start(mut st: SessionState, dir: str, name: str) needs { std.sys.
     session_start_at(mut st, dir, cwd, name)
 }
 
-priv fn session_current_id_in(mut st: SessionState, home: str, cwd: str) -> str needs { std.sys.Fs } {
+priv fn session_current_id_in(mut st: SessionState, home: str, cwd: str) -> str {
     let dir = session_dir_for(home, cwd)
     session_check_dir(mut st, dir)
     st.id.clone()
@@ -940,7 +940,7 @@ pub fn session_tool_names(history: Vec<std.json.Value>) -> Map<str, str> {
 // ============================================================================
 
 pub fn session_fence(lang: str, body: str) -> str {
-    let body = loop (n: u64 = body.len()) {
+    let trimmed = loop (n: u64 = body.len()) {
         if n == 0 {
             break ""
         }
@@ -951,14 +951,14 @@ pub fn session_fence(lang: str, body: str) -> str {
         break out
     }
     let fence = "```"
-    while body.contains(fence) {
+    while trimmed.contains(fence) {
         fence.push("`")
     }
     let out = ""
     out.push(fence)
     out.push(lang)
     out.push("\n")
-    out.push(body)
+    out.push(trimmed)
     out.push("\n")
     out.push(fence)
     out

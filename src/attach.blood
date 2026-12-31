@@ -374,12 +374,12 @@ pub fn build_user_message(line: str) -> (std.json.Value, Vec<str>) needs { std.s
             .None => continue,
         }
         let probe_len: u64 = if data.len() > 512u64 { 512u64 } else { data.len() }
-        let has_nul = false
-        for i in 0..probe_len {
+        let has_nul = for i in 0..probe_len {
             if data[i] == 0u8 {
-                has_nul = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if has_nul {
             continue

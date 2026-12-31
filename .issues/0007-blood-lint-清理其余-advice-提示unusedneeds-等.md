@@ -1,13 +1,14 @@
 ---
 id: 7
 title: 'blood lint: 清理其余 advice 提示（unused_needs 等）'
-status: open
+status: closed
 priority: low
 labels:
     - feature
 created: "2026-12-28"
-updated: "2026-12-28"
-change: kslwlvyqvukqnrkuyuxkrwrkpwpyztww
+updated: "2026-12-31"
+closed: "2026-12-31"
+change: kxyuzqtnxyumzxyypxylwkzuylnsxyzn
 ---
 
 background: `blood lint` 的 advice 级提示（不阻塞 CI），共 34 处非 needless_clone：
@@ -20,3 +21,7 @@ background: `blood lint` 的 advice 级提示（不阻塞 CI），共 34 处非 
 
 任务：按类别分批清理，保持行为不变，注意这些是 advice 不影响退出码。
 验收：`blood lint` 中上述规则计数下降/归零；`blood check`、`blood test` 344 passed。
+
+## Note 2026-12-31
+
+Blood 0.0.28 / Linux amd64：全仓非 needless_clone advice 从 31 降为 0；91 条 needless_clone 未动。check、lint、关闭缓存的 358 项测试、构建、CLI 版本、配置兼容和 TTY 换行均通过。未运行其他平台或真实 OAuth 服务。

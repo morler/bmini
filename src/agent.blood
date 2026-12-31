@@ -150,7 +150,7 @@ pub fn git_branch(dir: str) -> str needs { std.sys.Process } {
 }
 
 // build_system_prompt builds the system prompt from the current state.
-pub fn build_system_prompt(
+priv fn build_system_prompt(
     cwd: str,
     code_mode: bool,
     active_skills: Vec<str>,
@@ -443,12 +443,12 @@ priv fn agent_merge_mcp_tools(app_tools: Vec<McpToolMeta>, mcp: McpManager) -> V
     let out: Vec<McpToolMeta> = app_tools.clone()
     let list = mcp_list_tools(mcp)
     for m in move list {
-        let exists = false
-        for e in out {
+        let exists = for e in out {
             if e.full_name == m.full_name {
-                exists = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if !exists {
             out.push(m)
@@ -856,7 +856,6 @@ priv fn agent_stream_step(
     http.Client,
     std.sys.Env,
     std.sys.Fs,
-    std.sys.Process,
     std.sys.Clock,
     std.sys.Random,
     std.sys.Stdio,

@@ -855,12 +855,12 @@ pub fn think_clamp_with(mut cfg: Config, cached_levels: Option<Vec<str>>) -> boo
 // set_thinking_with sets the thinking level using allowed_levels, saving when asked.
 pub fn set_thinking_with(mut cfg: Config, level: str, save: bool, allowed_levels: Vec<str>) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     let want = think_normalize(level)
-    let ok = false
-    for l in allowed_levels {
+    let ok = for l in allowed_levels {
         if think_normalize(l.clone()) == want {
-            ok = true
-            break
+            break true
         }
+    } else {
+        false
     }
     if !ok {
         let opts = std.text.join(allowed_levels.clone(), ", ")

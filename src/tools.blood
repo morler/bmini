@@ -371,12 +371,12 @@ pub fn match_lines(lines: Vec<str>, old_lines: Vec<str>) -> Vec<u64> {
     }
     let stop = lines.len() - old_lines.len() + 1u64
     for i in 0..stop {
-        let ok = true
-        for j in 0..old_lines.len() {
+        let ok = for j in 0..old_lines.len() {
             if trim_line_end(lines[i + j]) != trim_line_end(old_lines[j]) {
-                ok = false
-                break
+                break false
             }
+        } else {
+            true
         }
         if ok {
             hits.push(i)
@@ -527,17 +527,18 @@ priv fn edit_replace_content(
     all: bool,
     path: str = "",
 ) -> str fails { MiniError } {
-    let res = edit_apply(path, content, old_text, new_text, all)?
+    let res = edit_apply(path, content, EditReplacement { old_text: old_text.clone(), new_text: new_text.clone() }, all)?
     res.0
 }
 
-priv fn edit_apply(
-    path: str,
-    content: str,
+priv struct EditReplacement {
     old_text: str,
     new_text: str,
-    all: bool,
-) -> (str, str) fails { MiniError } {
+}
+
+priv fn edit_apply(path: str, content: str, replacement: EditReplacement, all: bool) -> (str, str) fails { MiniError } {
+    let old_text = replacement.old_text
+    let new_text = replacement.new_text
     if old_text.is_empty() {
         fail err_msg("old text is empty")
     }
@@ -1071,14 +1072,20 @@ pub fn glob_fallback(pattern: str, root: str = ".") -> str needs { std.sys.Fs } 
 // External search binaries
 // ============================================================================
 
-priv fn try_external_grep(
+priv struct ExternalGrepRequest {
     kind: str,
     bin: str,
     pattern: str,
     root: str,
     glob: str,
-    ignore_case: bool,
-) -> Option<str> needs { std.sys.Process } fails { MiniError } {
+}
+
+priv fn try_external_grep(req: ExternalGrepRequest, ignore_case: bool) -> Option<str> needs { std.sys.Process } fails { MiniError } {
+    let kind = req.kind
+    let bin = req.bin
+    let pattern = req.pattern
+    let root = req.root
+    let glob = req.glob
     let cmd = std.sys.command(bin)
     std.sys.arg(mut cmd, "-n")
     std.sys.arg(mut cmd, "--no-heading")
@@ -1374,7 +1381,7 @@ priv fn tool_edit_impl(
         std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
     }
     let content = std.text.from_utf8_lossy(data.view_of())
-    let res = edit_apply(path, content, old_text, new_text, all)?
+    let res = edit_apply(path, content, EditReplacement { old_text, new_text }, all)?
     if use_undo {
         record_undo_file(mut undo, path)
     }
@@ -1391,13 +1398,14 @@ pub fn tool_grep(args: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs, s
     let glob = j_get_str(args, "glob")
     let ignore_case = j_get_bool(args, "ignore_case")
     let (kind, bin) = find_search_bin()
-    if !bin.is_empty() {
-        let ext = try_external_grep(kind, bin, pattern, root, glob, ignore_case)?
+    let req = ExternalGrepRequest { kind, bin, pattern, root, glob }
+    if !req.bin.is_empty() {
+        let ext = try_external_grep(req, ignore_case)?
         if ext is .Some(out) {
             return out
         }
     }
-    grep_fallback(pattern, root, glob, ignore_case)?
+    grep_fallback(req.pattern, req.root, req.glob, ignore_case)?
 }
 
 pub fn tool_glob(args: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { MiniError } {

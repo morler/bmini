@@ -63,12 +63,12 @@ priv fn tty_find_bytes(hay: [u8], from: u64, needle: str) -> Option<u64> {
     }
     let i = from
     while i + m <= n {
-        let same = true
-        for k in 0..m {
+        let same = for k in 0..m {
             if hay[i + k] != needle.byte(k) {
-                same = false
-                break
+                break false
             }
+        } else {
+            true
         }
         if same {
             return .Some(i)
@@ -793,17 +793,7 @@ pub fn interactive_loop_with(
     }
 }
 
-priv fn tty_preload_models(mut app: AppState) needs {
-    http.Client,
-    std.sys.Env,
-    std.sys.Fs,
-    std.sys.Process,
-    std.sys.Clock,
-    std.sys.Random,
-    std.sys.Stdio,
-    std.sys.Net,
-    std.tasks.Tasks,
-} {
+priv fn tty_preload_models(mut app: AppState) needs { http.Client, std.sys.Env } {
     let cfg = app.cfg.clone()
     let cache = app.model_cache.clone()
     let ok = try {
@@ -822,7 +812,7 @@ priv fn tty_preload_models(mut app: AppState) needs {
 
 /// Interactive session body minus terminal raw-mode setup, with injectable
 /// input so tests can drive the whole flow deterministically.
-pub fn interactive_entry_with(
+priv fn interactive_entry_with(
     mut app: AppState,
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,

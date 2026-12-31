@@ -824,7 +824,7 @@ pub struct UiMdStream {
     pub reason_md: MdRenderer,
 }
 
-pub fn ui_md_stream_new(width: u64, stdout_tty: bool, stderr_tty: bool) -> UiMdStream {
+priv fn ui_md_stream_new(width: u64, stdout_tty: bool, stderr_tty: bool) -> UiMdStream {
     UiMdStream {
         answer_md: md_new(width, stdout_tty, false),
         reason_md: md_new(width, stderr_tty, true),

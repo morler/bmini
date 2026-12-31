@@ -329,26 +329,26 @@ priv fn pick_match(items: Vec<PickItem>, filter: str) -> Vec<u64> {
 /// First visible row so `sel` stays inside a window of `rows` lines over
 /// `total` matches, clamped to the list.
 pub fn pick_scroll(top: i64, sel: i64, total: i64, rows: i64) -> i64 {
-    let rows = if rows < 1 { 1i64 } else { rows }
-    let sel = if sel < 0 { 0i64 } else { sel }
-    let top = top
-    let max_top = total - rows
+    let window_rows = if rows < 1 { 1i64 } else { rows }
+    let selected_row = if sel < 0 { 0i64 } else { sel }
+    let first_row = top
+    let max_top = total - window_rows
     if max_top < 0 {
         max_top = 0
     }
-    if sel < top {
-        top = sel
+    if selected_row < first_row {
+        first_row = selected_row
     }
-    if sel >= top + rows {
-        top = sel - rows + 1
+    if selected_row >= first_row + window_rows {
+        first_row = selected_row - window_rows + 1
     }
-    if top > max_top {
-        top = max_top
+    if first_row > max_top {
+        first_row = max_top
     }
-    if top < 0 {
-        top = 0
+    if first_row < 0 {
+        first_row = 0
     }
-    top
+    first_row
 }
 
 /// One picker row: marker and label, then note in dim text, cut to `width`.
@@ -1212,14 +1212,14 @@ pub fn pick_ed_menu_draw(
     cur_col: i64,
     end_row: i64,
 ) -> u64 {
-    let top = if top < 0 { 0i64 } else { top }
+    let start = if top < 0 { 0i64 } else { top }
     let total = cands.len().to_i64()
-    let end = top + PICK_MENU_ROWS.to_i64()
+    let end = start + PICK_MENU_ROWS.to_i64()
     if end > total {
         end = total
     }
     let lines: Vec<str> = []
-    let i = top
+    let i = start
     while i < end {
         let it = cands[i.to_u64()]
         lines.push(pick_row(it.display_label(), it.display_note(), i == sel, width))

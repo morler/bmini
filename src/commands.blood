@@ -394,7 +394,7 @@ priv fn cmd_read_secret(mut input: CmdInput, prompt: str) -> SecretResult needs 
     SecretResult { secret: st.secret.clone(), ok: st.ok }
 }
 
-priv fn cmd_width(app: AppState) -> u64 needs { std.sys.Stdio } {
+priv fn cmd_width(app: AppState) -> u64 {
     if app.ui.width_override > 0 {
         app.ui.width_override
     } else {

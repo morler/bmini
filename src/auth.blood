@@ -396,27 +396,20 @@ pub fn oauth_external_token(provider_name: str) -> Option<(OAuthToken, str)> nee
             }
         }
         if tok.access_token.is_empty() {
-            let entries_ok: bool = match root {
-                .Object { keys, values } => {
-                    let ks = std.buf.view_of(keys)
-                    let vs = std.buf.view_of(values)
-                    let picked: bool = false
-                    for i in 0..ks.len() {
-                        let k = ks[i]
-                        let e = vs[i]
-                        if k.starts_with("https://auth.x.ai::") || json_str_field(e, "oidc_issuer") == "https://auth.x.ai" {
-                            if parse_grok_map_entry(e) is .Some(found_tok) {
-                                tok = found_tok
-                                picked = true
-                                break
-                            }
+            if root is .Object { keys, values } {
+                let ks = std.buf.view_of(keys)
+                let vs = std.buf.view_of(values)
+                for i in 0..ks.len() {
+                    let k = ks[i]
+                    let e = vs[i]
+                    if k.starts_with("https://auth.x.ai::") || json_str_field(e, "oidc_issuer") == "https://auth.x.ai" {
+                        if parse_grok_map_entry(e) is .Some(found_tok) {
+                            tok = found_tok
+                            break
                         }
                     }
-                    picked
                 }
-                _ => false,
             }
-            let _ = entries_ok
         }
     }
 
@@ -1006,7 +999,7 @@ priv fn send_http_response(peer: std.os.Fd, status_line: str, body: str) needs {
     }
 }
 
-priv fn read_http_request(peer: std.os.Fd) -> str needs { std.sys.Net } fails { MiniError } {
+priv fn read_http_request(peer: std.os.Fd) -> str needs { std.sys.Net } {
     let buf = std.bytes.Bytes.new()
     loop {
         let n: u64 = try {
@@ -1066,11 +1059,7 @@ priv fn target_path_query(target: str) -> (str, str) {
 
 priv fn handle_callback_peer(move peer: std.os.Fd, state: str) -> Result<Option<str>, MiniError> needs { std.sys.Net } {
     defer std.sys.Net.close_quiet(move peer)
-    let req = try {
-        read_http_request(peer)?
-    } catch {
-        e => return Result.Err(e)
-    }
+    let req = read_http_request(peer)
     let target = request_target(req)
     let (path, q) = target_path_query(target)
     if path != "/auth/callback" {

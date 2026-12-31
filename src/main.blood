@@ -41,7 +41,7 @@ pub fn stdin_not_terminal() -> bool needs { std.sys.Stdio } {
 }
 
 // flag_arg_error rejects -r combined with a prompt or piped input.
-pub fn flag_arg_error(resume: bool, prompt: str, piped: bool) -> Option<MiniError> {
+priv fn flag_arg_error(resume: bool, prompt: str, piped: bool) -> Option<MiniError> {
     if !resume {
         return .None
     }

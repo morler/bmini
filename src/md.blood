@@ -53,7 +53,7 @@ pub struct MdRenderer {
     priv is_tty: bool = true,
 }
 
-pub fn md_new(width: u64, is_tty: bool, dim_mode: bool) -> MdRenderer {
+priv fn md_new(width: u64, is_tty: bool, dim_mode: bool) -> MdRenderer {
     let m = MdRenderer {}
     m.width = width
     m.is_tty = is_tty
@@ -491,17 +491,23 @@ priv fn pad_cell(rendered: str, vis_w: u64, col_w: u64, align: TableAlign) -> st
     sb.finish()
 }
 
-priv fn table_border(col_w: Vec<u64>, left: str, mid: str, right: str, base: str) -> str {
+priv struct TableBorderChars {
+    left: str,
+    mid: str,
+    right: str,
+}
+
+priv fn table_border(col_w: Vec<u64>, chars: TableBorderChars, base: str) -> str {
     let sb = std.text.Builder.new()
     sb.push_str("\x1b[2m")
-    sb.push_str(left)
+    sb.push_str(chars.left)
     for c in 0..col_w.len() {
         if c > 0 {
-            sb.push_str(mid)
+            sb.push_str(chars.mid)
         }
         sb.push_str(std.text.repeat("─", col_w[c] + 2))
     }
-    sb.push_str(right)
+    sb.push_str(chars.right)
     sb.push_str("\x1b[0m")
     if !base.is_empty() {
         sb.push_str(base)
@@ -566,7 +572,7 @@ priv fn render_table(lines: Vec<str>, base: str) -> str {
 
     let bar = std.text.concat("\x1b[2m│\x1b[0m", base)
     let out: Vec<str> = []
-    out.push(table_border(col_w, "┌", "┬", "┐", base))
+    out.push(table_border(col_w, TableBorderChars { left: "┌", mid: "┬", right: "┐" }, base))
     for r_idx in 0..rows.len() {
         let sb = std.text.Builder.new()
         sb.push_str(bar)
@@ -578,10 +584,10 @@ priv fn render_table(lines: Vec<str>, base: str) -> str {
         }
         out.push(sb.finish())
         if r_idx == 0 {
-            out.push(table_border(col_w, "├", "┼", "┤", base))
+            out.push(table_border(col_w, TableBorderChars { left: "├", mid: "┼", right: "┤" }, base))
         }
     }
-    out.push(table_border(col_w, "└", "┴", "┘", base))
+    out.push(table_border(col_w, TableBorderChars { left: "└", mid: "┴", right: "┘" }, base))
     std.text.join(out, "\n")
 }
 

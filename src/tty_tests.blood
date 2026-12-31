@@ -98,7 +98,7 @@ priv fn tty_t_load_config_any() -> Config needs { std.sys.Env, std.sys.Fs, std.s
     cfg
 }
 
-priv fn tty_t_setup_env() needs { std.sys.Env, std.sys.Env.TestControl } {
+priv fn tty_t_setup_env() needs { std.sys.Env.TestControl } {
     std.sys.Env.Test.set("HOME", "/home/u")
     std.sys.Env.Test.set("MINI_TRUST", "1")
     std.sys.Env.Test.set("MINI_NO_UPDATE_CHECK", "1")
