@@ -319,8 +319,9 @@ a new session before an earlier message, `/clone` copies the current session to
 a new id, and `/export` writes it to a file. The history is saved after every
 model turn, after `/compact` and after every `!` line; an empty history is not
 written. `/new` starts a fresh session and leaves the old file on disk. When
-the context grows past `BMINI_CONTEXT`, or on `/compact`, the history is replaced
-by a summary the work can continue from.
+the context grows past `BMINI_CONTEXT`, or on `/compact`, older messages are
+replaced by a summary when there is enough history to compact. Recent messages
+are kept verbatim, and tool calls stay with their results.
 
 The system prompt includes `~/.config/bmini/AGENTS.md` (falling back to the legacy
 `~/.config/mini/AGENTS.md`) and, from the git root down to the working

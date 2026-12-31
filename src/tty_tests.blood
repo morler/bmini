@@ -300,16 +300,17 @@ test "tty TestSessionSavedAfterActions" {
             200u16,
             "data: {\"choices\":[{\"delta\":{\"content\":\"the summary\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n",
         )
-        history = [tty_t_user("do it")]
+        history = [tty_t_user("do it"), tty_t_user("recent")]
         compact_and_save(mut app, mut sess, mut history)?
         let got2 = tty_t_load_saved()
-        assert got2.len() == 1u64
+        assert got2.len() == 2u64
+        assert j_get_str(got2[1], "content") == "recent"
         assert j_get_str(got2[0], "content").starts_with("Summary of the conversation so far:\nthe summary")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("compacted 1 message")
 
         http.ClientStubCtrl.clear_routes()
         http.ClientStubCtrl.on_post("/chat/completions", 400u16, "boom")
-        history = [tty_t_user("unchanged")]
+        history = [tty_t_user("older"), tty_t_user("unchanged")]
         let failed = false
         try {
             compact_and_save(mut app, mut sess, mut history)?
@@ -321,13 +322,14 @@ test "tty TestSessionSavedAfterActions" {
         }
         assert failed
         let got3 = tty_t_load_saved()
-        assert got3.len() == 1u64
+        assert got3.len() == 2u64
         assert j_get_str(got3[0], "content").starts_with("Summary of the conversation")
+        assert j_get_str(got3[1], "content") == "recent"
 
         let out = cmd_exec(mut app, mut sess, mut history, "/new")
         assert out is .Handled
         let got4 = tty_t_load_saved()
-        assert got4.len() == 1u64
+        assert got4.len() == 2u64
         assert j_get_str(got4[0], "content").starts_with("Summary of the conversation")
     }
 }
@@ -586,14 +588,16 @@ test "tty interactive loop handles compact and quit" {
         let cfg = tty_t_load_config_any()
         let app = AppState { cfg }
         let sess = SessionState {}
-        let history: Vec<std.json.Value> = [tty_t_user("first"), tty_t_assistant("second")]
+        let history: Vec<std.json.Value> = [tty_t_user("first"), tty_t_assistant("second"), tty_t_user("recent")]
         let input = TtyInput { buf: std.bytes.of_str("/compact keep notes\r/quit\r"), pos: 0, eof: true, live: false }
         interactive_entry_with(mut app, mut sess, mut history, false, mut input, 80u64, false)
-        assert history.len() == 1u64
+        assert history.len() == 2u64
+        assert j_get_str(history[1], "content") == "recent"
         assert j_get_str(history[0], "content").starts_with("Summary of the conversation so far:\nshort summary")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("compacted 2 messages")
         let saved = tty_t_load_saved()
-        assert saved.len() == 1u64
+        assert saved.len() == 2u64
+        assert j_get_str(saved[1], "content") == "recent"
         assert j_get_str(saved[0], "content").starts_with("Summary of the conversation so far:")
         let reqs = http.ClientStubCtrl.requests()
         let found = false

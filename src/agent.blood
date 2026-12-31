@@ -470,8 +470,29 @@ pub fn compacted_line(n: u64) -> str {
     "compacted ${n} ${word}"
 }
 
-// compact_with replaces the history with a summary of it, with extra instructions
-// from the user about what to keep; on failure it is unchanged.
+// Prefer keeping the latest user turn intact. In a long turn, fall back to
+// keeping the latest assistant message and any tool results that belong to it.
+priv fn compact_cut(history: Vec<std.json.Value>) -> u64 {
+    let first: u64 = if !history.is_empty() &&
+        j_get_str(history[0], "role") == "user" &&
+        j_get_str(history[0], "content").starts_with(SESSION_SUMMARY_PREFIX) { 1 } else { 0 }
+    let i = history.len()
+    let latest_assistant: u64 = 0
+    while i > first {
+        i -= 1
+        if session_is_typed_user(history[i]) {
+            if i > first { return i }
+            break
+        }
+        if latest_assistant == 0 && session_role(history[i]) == "assistant" {
+            latest_assistant = i
+        }
+    }
+    // Leave short histories alone, including an existing summary and one exchange.
+    if latest_assistant > first + 1 { latest_assistant } else { 0 }
+}
+
+// Summarize only the older prefix. On failure the history is unchanged.
 pub fn compact_with(
     mut app: AppState,
     mut history: Vec<std.json.Value>,
@@ -485,7 +506,9 @@ pub fn compact_with(
     std.sys.Random,
     std.sys.Stdio,
 } fails { MiniError } {
-    if history.is_empty() {
+    let cut = compact_cut(history)
+    if cut == 0 {
+        std.sys.Stdio.eprintln(ansi_dim("no older messages to compact"))
         return
     }
     let request = SUMMARY_PROMPT.clone()
@@ -494,7 +517,10 @@ pub fn compact_with(
         request.push(instructions)
     }
     let sys = system_prompt(mut app)
-    let msgs = messages_for(history, sys)
+    let msgs: Vec<std.json.Value> = [j_obj([("role", j_str("system")), ("content", j_str(sys))])]
+    for i in 0..cut {
+        msgs.push(history[i].clone())
+    }
     msgs.push(j_obj([
         ("role", j_str("user")),
         ("content", j_str(request)),
@@ -534,7 +560,6 @@ pub fn compact_with(
     }
     app.stats.add(u)
     app.stats.last_input = 0
-    let n = history.len()
     let content = SESSION_SUMMARY_PREFIX.clone()
     content.push("\n")
     content.push(text)
@@ -542,12 +567,15 @@ pub fn compact_with(
         ("role", j_str("user")),
         ("content", j_str(content)),
     ])
-    history.clear()
-    history.push(summary)
-    std.sys.Stdio.eprintln(ansi_dim(compacted_line(n)))
+    let shortened: Vec<std.json.Value> = [summary]
+    for i in cut..history.len() {
+        shortened.push(history[i].clone())
+    }
+    history = shortened
+    std.sys.Stdio.eprintln(ansi_dim(compacted_line(cut)))
 }
 
-// compact replaces the history with a summary of it; on failure it is unchanged.
+// compact summarizes the older prefix; on failure the history is unchanged.
 priv fn compact(mut app: AppState, mut history: Vec<std.json.Value>) -> () needs {
     http.Client,
     std.sys.Env,
@@ -938,7 +966,7 @@ priv fn agent_maybe_compact(
     std.sys.Stdio,
 } fails { MiniError } {
     let lim = context_limit()
-    if tot.last_input > lim && !history.is_empty() {
+    if tot.last_input > lim && compact_cut(history) > 0 {
         compact_with(mut app, mut history, "")?
         tot.last_input = 0
     }
@@ -978,7 +1006,9 @@ priv fn agent_run_body(
         if goal_mode {
             fail err_msg("context limit reached; run /compact before restarting the goal")
         }
-        compact_with(mut app, mut history, "")?
+        if compact_cut(history) > 0 {
+            compact_with(mut app, mut history, "")?
+        }
     }
     let tool_metas = agent_merge_mcp_tools(app.mcp_tools, mcp)
     let sys = system_prompt(mut app)

@@ -586,8 +586,19 @@ test "TestCompact" {
             j_obj([("role", j_str("user")), ("content", j_str("do the thing"))]),
             j_obj([("role", j_str("assistant")), ("content", j_str("done"))]),
         ]
+        let recent_prompt = j_obj([("role", j_str("user")), ("content", j_str("recent prompt"))])
+        let calls: Vec<Call> = [Call { id: "r1", name: "read", args: "{}" }, Call { id: "r2", name: "glob", args: "{}" }]
+        let batch = assistant_message("working", "reason", "reasoning_content", calls)
+        let results = tool_messages(calls, ["recent result 1", "recent result 2"])
+        history.push(recent_prompt.clone())
+        history.push(batch.clone())
+        for r in results { history.push(r.clone()) }
         compact(mut app, mut history)?
-        assert history.len() == 1u64
+        assert history.len() == 5u64
+        assert j_encode(history[1]) == j_encode(recent_prompt)
+        assert j_encode(history[2]) == j_encode(batch)
+        assert j_encode(history[3]) == j_encode(results[0])
+        assert j_encode(history[4]) == j_encode(results[1])
         assert j_get_str(history[0], "role") == "user"
         assert j_get_str(history[0], "content") == "Summary of the conversation so far:\ndid X; next Y"
         assert app.stats.last_input == 0i64
@@ -611,6 +622,45 @@ test "TestCompact" {
     }
 }
 
+test "TestCompactSingleTurnKeepsLatestToolBatch" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()), std.sys.MemFs,
+        std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture,
+    } {
+        http.ClientStubCtrl.on_post(
+            "/chat/completions", 200u16,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"summary\"}}]}\n\ndata: [DONE]\n\n",
+        )
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+        let old_calls: Vec<Call> = [Call { id: "old", name: "read", args: "{}" }]
+        let new_calls: Vec<Call> = [Call { id: "new1", name: "read", args: "{}" }, Call { id: "new2", name: "glob", args: "{}" }]
+        let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("one long turn"))]),
+            assistant_message("", "", "reasoning_content", old_calls),
+        ]
+        for m in tool_messages(old_calls, ["old result"]) { history.push(m.clone()) }
+        let latest: Vec<std.json.Value> = [assistant_message("", "", "reasoning_content", new_calls)]
+        for m in tool_messages(new_calls, ["new result 1", "new result 2"]) { latest.push(m.clone()) }
+        for m in latest { history.push(m.clone()) }
+        compact(mut app, mut history)?
+        assert history.len() == 4u64
+        for i in 0..latest.len() { assert j_encode(history[i + 1]) == j_encode(latest[i]) }
+        compact(mut app, mut history)?
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs.len() == 1u64
+        let root = j_parse(agent_t_req_body(reqs[0]))?
+        let msgs = agent_t_obj_get(root, "messages")
+        assert msgs.len() == 5u64
+        let old_batch = agent_t_arr_get(msgs, 2u64)
+        let old_call = agent_t_arr_get(agent_t_obj_get(old_batch, "tool_calls"), 0u64)
+        assert j_get_str(old_call, "id") == "old"
+        assert j_get_str(agent_t_arr_get(msgs, 3u64), "tool_call_id") == "old"
+        assert j_get_str(agent_t_arr_get(msgs, 4u64), "content") == SUMMARY_PROMPT
+    }
+}
+
 test "TestCompactFailure" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = agent_t_env("/home/agent")?
@@ -628,8 +678,10 @@ test "TestCompactFailure" {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "none", key: "k" },
         }
         let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("older"))]),
             j_obj([("role", j_str("user")), ("content", j_str("hi"))]),
         ]
+        let before = j_encode(j_list(history.clone()))
         let failed = false
         try {
             compact(mut app, mut history)?
@@ -640,7 +692,7 @@ test "TestCompactFailure" {
             MiniError.Exit { .. } => failed = true,
         }
         assert failed
-        assert history.len() == 1u64 && j_get_str(history[0], "content") == "hi"
+        assert j_encode(j_list(history.clone())) == before
     }
 }
 
@@ -685,11 +737,17 @@ test "TestCompactWithInstructions" {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
         }
         let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("older"))]),
             j_obj([("role", j_str("user")), ("content", j_str("hi"))]),
         ]
         compact_with(mut app, mut history, "keep paths")?
-        assert history.len() == 1u64
+        assert history.len() == 2u64
+        assert j_get_str(history[1], "content") == "hi"
+        let compacted = j_encode(j_list(history.clone()))
+        compact_with(mut app, mut history, "keep paths")?
+        assert j_encode(j_list(history.clone())) == compacted
         let reqs = http.ClientStubCtrl.requests()
+        assert reqs.len() == 1u64
         let root = j_parse(agent_t_req_body(reqs[0]))?
         let msgs = agent_t_obj_get(root, "messages")
         let last = agent_t_arr_get(msgs, msgs.len() - 1u64)
@@ -720,8 +778,10 @@ test "TestCompactEmptySummaryFails" {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
         }
         let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("older"))]),
             j_obj([("role", j_str("user")), ("content", j_str("hi"))]),
         ]
+        let before = j_encode(j_list(history.clone()))
         let failed = false
         try {
             compact(mut app, mut history)?
@@ -732,7 +792,7 @@ test "TestCompactEmptySummaryFails" {
             MiniError.Exit { .. } => failed = true,
         }
         assert failed
-        assert history.len() == 1u64 && j_get_str(history[0], "content") == "hi"
+        assert j_encode(j_list(history.clone())) == before
     }
 }
 
@@ -1280,6 +1340,8 @@ test "TestRunAgentAutoCompact" {
         }
         let mgr = McpManager {}
         let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("old prompt"))]),
+            assistant_message("old answer", "", "reasoning_content", []),
             j_obj([("role", j_str("user")), ("content", j_str("hi"))]),
         ]
         let run_err: Option<MiniError> = try {
@@ -1290,8 +1352,10 @@ test "TestRunAgentAutoCompact" {
         }
         mcp_close_all(move mgr)
         assert run_err is .None
-        assert history.len() == 1u64
+        assert history.len() == 3u64
         assert j_get_str(history[0], "content") == "Summary of the conversation so far:\ndone"
+        assert j_get_str(history[1], "content") == "hi"
+        assert j_get_str(history[2], "content") == "done"
         assert app.stats.input == 200i64 && app.stats.output == 10i64
         assert app.stats.last_input == 0i64
         assert http.ClientStubCtrl.request_count() == 2u64
