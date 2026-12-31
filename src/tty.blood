@@ -78,25 +78,49 @@ priv fn tty_find_bytes(hay: [u8], from: u64, needle: str) -> Option<u64> {
     .None
 }
 
-/// Turns raw key bytes typed during a run into the next prompt's initial text.
-/// Control bytes and escape sequences are dropped; bracketed paste keeps its
-/// text. cancelled reports Ctrl-C or a lone Esc.
-pub fn key_text(raw: [u8]) -> (str, bool) {
+priv struct WatchedInput {
+    draft: str = "",
+    submitted: Vec<(str, bool)> = [], // true: defer until this turn ends
+    cancelled: bool = false,
+}
+
+// Decode the same byte stream for the ordinary watcher and the live prompt
+// queue. Alt+Enter is always a newline in the queue, never a submit key.
+priv fn tty_decode_watch(raw: [u8], queue: bool, lone_escape: bool = true) -> WatchedInput {
     let b: Vec<u8> = []
+    let out = WatchedInput {}
     let n = raw.len()
     let i: u64 = 0
     while i < n {
         let c = raw[i]
         if c == 0x03u8 {
-            return (tty_bytes_to_str(b), true)
+            out.cancelled = true
+            if !queue {
+                out.draft = tty_bytes_to_str(b)
+                return out
+            }
+            // Keep reading bytes already consumed by the watcher. Recovered
+            // text goes back to the editor, never to a new model request.
+            let text = tty_bytes_to_str(b)
+            if !text.is_empty() { out.submitted.push((text, true)) }
+            b.clear()
+            i += 1
+            continue
         }
         if c == 0x1bu8 {
             if i + 1 == n {
-                return (tty_bytes_to_str(b), true) // lone Esc
+                out.draft = tty_bytes_to_str(b)
+                out.cancelled = out.cancelled || lone_escape
+                return out
             }
             let next = i + 1
+            if raw[next] == 0x03u8 {
+                i = next
+                continue // Ctrl-C still cancels after a split Esc.
+            }
             if raw[next] != '[' {
-                i = next + 1 // Alt+key: dropped
+                if queue && (raw[next] == '\r' || raw[next] == '\n') { b.push('\n') }
+                i = next + 1 // Other Alt+keys are dropped
                 continue
             }
             let j = next + 1
@@ -104,7 +128,8 @@ pub fn key_text(raw: [u8]) -> (str, bool) {
                 j += 1
             }
             if j == n {
-                return (tty_bytes_to_str(b), false) // incomplete escape sequence
+                out.draft = tty_bytes_to_str(b)
+                return out // incomplete escape sequence
             }
             if raw[j] == '~' && tty_bytes_to_str(raw[next + 1..j]) == "200" {
                 let rest_start = j + 1
@@ -117,7 +142,8 @@ pub fn key_text(raw: [u8]) -> (str, bool) {
                     .None => {
                         let pasted = paste_text(raw[rest_start..n])
                         b.push_str(pasted)
-                        return (tty_bytes_to_str(b), false)
+                        out.draft = tty_bytes_to_str(b)
+                        return out
                     }
                 }
             } else {
@@ -125,7 +151,14 @@ pub fn key_text(raw: [u8]) -> (str, bool) {
             }
             continue
         }
-        if c == '\r' || c == '\n' {
+        if c == '\r' || c == '\n' || (queue && c == 0x13u8) {
+            if queue {
+                let text = tty_bytes_to_str(b)
+                if !text.trim().is_empty() {
+                    out.submitted.push((text, out.cancelled || c == 0x13u8))
+                }
+                b.clear()
+            }
             i += 1
             continue
         }
@@ -144,7 +177,14 @@ pub fn key_text(raw: [u8]) -> (str, bool) {
         b.push(c)
         i += 1
     }
-    (tty_bytes_to_str(b), false)
+    out.draft = tty_bytes_to_str(b)
+    out
+}
+
+/// Collect a draft while a command runs. Ctrl-C or lone Esc cancels the run.
+pub fn key_text(raw: [u8]) -> (str, bool) {
+    let input = tty_decode_watch(raw, false)
+    (input.draft, input.cancelled)
 }
 
 /// Fixed-size key-watcher result used by tests and live watching.
@@ -381,6 +421,8 @@ priv fn tty_input_poll(mut input: TtyInput) -> EditorPoll needs { std.sys.Stdio 
 pub enum TtyStep {
     Quit,
     Continue { initial: str },
+    Followups { initial: str, pending: Vec<str> },
+    RunStopped { initial: str },
 }
 
 priv fn tty_arg_specs(names: Vec<str>, app: AppState) -> Vec<EditorArgSpec> needs {
@@ -437,6 +479,7 @@ priv fn tty_watch_live_loop(
     source: std.tasks.CancelSource,
 ) needs { std.sys.Stdio, std.sys.Net, std.sys.Clock } {
     let running = true
+    let escape_since: Option<u64> = .None
     while running {
         let stop_now = std.sync.Shared.with_mutex<TtyWatchState, bool>(
             st,
@@ -474,11 +517,19 @@ priv fn tty_watch_live_loop(
                 st,
                 |mut s: TtyWatchState| -> Vec<u8> { s.raw.clone() },
             )
-            let (_, stop_key) = key_text(raw_now)
-            if stop_key {
+            let input = tty_decode_watch(raw_now, true, false)
+            if input.cancelled {
                 source.cancel()
+            } else if raw_now[raw_now.len() - 1] == 0x1bu8 && tty_decode_watch(raw_now, true).cancelled {
+                // A split Alt+Enter or CSI sequence can also end in Esc.
+                escape_since = .Some(std.sys.Clock.now())
+            } else {
+                escape_since = .None
             }
         } else {
+            if escape_since is .Some(since) {
+                if std.sys.Clock.now() - since >= 30_000_000u64 { source.cancel() }
+            }
             std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000i64 })
         }
     }
@@ -500,12 +551,36 @@ priv fn tty_watch_read(
     )
 }
 
+priv fn tty_take_followups(st: std.sync.Shared<std.sync.Mutex<TtyWatchState>>, delivered: u64) -> Vec<str> {
+    let raw = tty_watch_read(st).0
+    let input = tty_decode_watch(raw, true)
+    let out: Vec<str> = []
+    let seen: u64 = 0
+    if input.cancelled { return out }
+    for pair in input.submitted {
+        if pair.1 { continue }
+        if seen >= delivered { out.push(pair.0.clone()) }
+        seen += 1
+    }
+    out
+}
+
+priv fn tty_pending_followups(input: WatchedInput, delivered: u64) -> Vec<str> {
+    let pending: Vec<str> = []
+    let seen: u64 = 0
+    for pair in input.submitted {
+        if pair.1 || seen >= delivered { pending.push(pair.0.clone()) }
+        if !pair.1 { seen += 1 }
+    }
+    pending
+}
+
 priv fn tty_run_agent_watched(
     mut app: AppState,
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     goal: str = "",
-) -> (bool, str, Option<MiniError>) needs {
+) -> (bool, str, Vec<str>, Option<MiniError>) needs {
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -521,6 +596,7 @@ priv fn tty_run_agent_watched(
     let source = std.tasks.CancelSource.new()
     let token = source.token()
     let err_opt: Option<MiniError> = .None
+    let delivered = std.sync.Mutex.new(0u64)
     scope {
         let task = fork {
             let h = st.share()
@@ -528,7 +604,11 @@ priv fn tty_run_agent_watched(
             std.sync.Shared.release_mutex(move h)
         }
         let outcome: Result<(), MiniError> = try {
-            run_agent_with_cancel(mut app, mut mcp, mut history, Option.Some(token), goal)?
+            agent_run_watched(mut app, mut mcp, mut history, Option.Some(token), goal, {
+                => tty_take_followups(st, std.sync.Mutex.with(delivered, |mut count: u64| -> u64 { count }))
+            }, |n: u64| {
+                std.sync.Mutex.with(delivered, |mut count: u64| { count += n })
+            })?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -540,13 +620,21 @@ priv fn tty_run_agent_watched(
             .Err(e) => err_opt = .Some(e),
         }
     }
-    let raw_closed = tty_watch_read(st)
-    let raw = raw_closed.0
+    let raw = tty_watch_read(st).0
     let (typed, stop_key) = watch_keys(raw, false)
-    let was_cancelled = source.is_cancelled() || stop_key
+    let watched_cancel = source.is_cancelled()
     source.close()
     std.sync.Shared.release_mutex(move st)
-    (was_cancelled, typed, err_opt)
+    let confirmed = std.sync.Mutex.into_inner(move delivered)
+    if !goal.is_empty() { return (watched_cancel || stop_key, typed, [], err_opt) }
+    let input = tty_decode_watch(raw, true, false)
+    let was_cancelled = watched_cancel || input.cancelled
+    let pending = tty_pending_followups(input, confirmed)
+    if was_cancelled || err_opt.is_some() {
+        if !input.draft.is_empty() { pending.push(input.draft.clone()) }
+        return (was_cancelled, std.text.join(pending, "\n"), [], err_opt)
+    }
+    (false, input.draft, pending, err_opt)
 }
 
 priv fn tty_run_agent_maybe_watched(
@@ -555,7 +643,7 @@ priv fn tty_run_agent_maybe_watched(
     mut history: Vec<std.json.Value>,
     live_watch: bool,
     goal: str = "",
-) -> (bool, str, Option<MiniError>) needs {
+) -> (bool, str, Vec<str>, Option<MiniError>) needs {
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -571,7 +659,7 @@ priv fn tty_run_agent_maybe_watched(
         return tty_run_agent_watched(mut app, mut mcp, mut history, goal)
     }
     let err_opt = tty_run_agent_plain(mut app, mut mcp, mut history, goal)
-    (false, "", err_opt)
+    (false, "", [], err_opt)
 }
 
 priv fn tty_step_impl(
@@ -582,6 +670,7 @@ priv fn tty_step_impl(
     mut input_history: Vec<str>,
     line: str,
     live_watch: bool,
+    queued: bool = false,
 ) -> TtyStep needs {
     http.Client,
     std.sys.Env,
@@ -598,12 +687,12 @@ priv fn tty_step_impl(
     if trimmed.is_empty() {
         return TtyStep.Continue { initial: "" }
     }
-    if !line.starts_with("!!") {
+    if queued || !line.starts_with("!!") {
         input_history.push(line.clone())
         hist_append(line)
     }
 
-    if line.starts_with("/") {
+    if !queued && line.starts_with("/") {
         let out = cmd_exec(mut app, mut sess, mut history, line)
         let goal = if out is .RunGoal { text } { text.clone() } else { "" }
         match out {
@@ -627,7 +716,7 @@ priv fn tty_step_impl(
                 return TtyStep.Continue { initial: "" }
             }
             .RunPrompt { .. } | .RunGoal { .. } => {
-                let (cancelled, typed, err_opt) = tty_run_agent_maybe_watched(
+                let (cancelled, typed, pending, err_opt) = tty_run_agent_maybe_watched(
                     mut app,
                     mut mcp,
                     mut history,
@@ -649,6 +738,8 @@ priv fn tty_step_impl(
                     }
                 }
                 save_session(mut sess, history)
+                if cancelled || err_opt.is_some() { return TtyStep.RunStopped { initial: typed } }
+                if !pending.is_empty() { return TtyStep.Followups { initial: typed, pending } }
                 return TtyStep.Continue { initial: typed }
             }
             .Handled => return TtyStep.Continue { initial: "" },
@@ -656,7 +747,7 @@ priv fn tty_step_impl(
         }
     }
 
-    if line.starts_with("!") {
+    if !queued && line.starts_with("!") {
         if live_watch {
             let st = std.sync.Shared.new_mutex<TtyWatchState>(TtyWatchState {})
             let source = std.tasks.CancelSource.new()
@@ -709,7 +800,7 @@ priv fn tty_step_impl(
         tty_print_err(ansi_dim("attached: ${std.text.join(attached, ", ")}"))
     }
     history.push(move msg)
-    let (cancelled, typed, err_opt) = tty_run_agent_maybe_watched(
+    let (cancelled, typed, pending, err_opt) = tty_run_agent_maybe_watched(
         mut app,
         mut mcp,
         mut history,
@@ -722,6 +813,8 @@ priv fn tty_step_impl(
         tty_print_err(ansi_red("error: ${e.text()}"))
     }
     save_session(mut sess, history)
+    if cancelled || err_opt.is_some() { return TtyStep.RunStopped { initial: typed } }
+    if !pending.is_empty() { return TtyStep.Followups { initial: typed, pending } }
     TtyStep.Continue { initial: typed }
 }
 
@@ -734,6 +827,7 @@ priv fn interactive_step(
     mut input_history: Vec<str>,
     line: str,
     live_watch: bool,
+    queued: bool = false,
 ) -> TtyStep needs {
     http.Client,
     std.sys.Env,
@@ -746,7 +840,19 @@ priv fn interactive_step(
     std.sys.Net,
     std.tasks.Tasks,
 } {
-    tty_step_impl(mut app, mut sess, mut history, mut mcp, mut input_history, line, live_watch)
+    tty_step_impl(mut app, mut sess, mut history, mut mcp, mut input_history, line, live_watch, queued)
+}
+
+priv fn tty_join_drafts(old: str, new: str) -> str {
+    if old.is_empty() { return new.clone() }
+    if new.is_empty() { return old.clone() }
+    "$old\n$new"
+}
+
+priv fn tty_restore_followups(pending: Vec<str>, next: u64, initial: str, draft: str) -> str {
+    let restored = ""
+    for i in next..pending.len() { restored = tty_join_drafts(restored, pending[i]) }
+    tty_join_drafts(tty_join_drafts(restored, initial), draft)
 }
 
 /// Runs the read_line loop on the supplied input and key watcher mode.
@@ -773,50 +879,65 @@ pub fn interactive_loop_with(
 } {
     let initial = ""
     let cut: Vec<u32> = []
+    let pending: Vec<str> = []
+    let next: u64 = 0
     loop {
-        let menu = cmd_menu_items()
-        let names = cmd_all_names()
-        let specs = tty_arg_specs(names, app)
-        let sink = EditorSink.stdio()
-        let res = read_line(
-            { => tty_input_poll(mut input) },
-            mut sink,
-            "› ",
-            initial.clone(),
-            input_history.clone(),
-            width,
-            menu,
-            names,
-            specs,
-            mut cut,
-            { => ed_git_files(current_dir()) },
-        )
-        initial = ""
+        let queued = next < pending.len()
+        let res = if queued {
+            let line = pending[next].clone()
+            next += 1
+            EditorResult.Submit(line)
+        } else {
+            pending.clear()
+            next = 0
+            let menu = cmd_menu_items()
+            let names = cmd_all_names()
+            let specs = tty_arg_specs(names, app)
+            let sink = EditorSink.stdio()
+            let result = read_line(
+                { => tty_input_poll(mut input) },
+                mut sink,
+                "› ",
+                initial.clone(),
+                input_history.clone(),
+                width,
+                menu,
+                names,
+                specs,
+                mut cut,
+                { => ed_git_files(current_dir()) },
+            )
+            initial = ""
+            result
+        }
         match res {
             .Eof => return,
             .Interrupt => return,
-            .Clear => {
-                initial = ""
-                continue
-            }
+            .Clear => { initial = "" },
             .Submit { text } => {
-                let line = text.clone()
-                if line.trim().is_empty() {
-                    continue
-                }
+                if text.trim().is_empty() { continue }
                 match tty_step_impl(
                     mut app,
                     mut sess,
                     mut history,
                     mut mcp,
                     mut input_history,
-                    line,
+                    text,
                     live_watch,
+                    queued,
                 ) {
                     .Quit => return,
-                    .Continue { initial: next } => {
-                        initial = next
-                    }
+                    .Continue { initial: draft } => {
+                        initial = tty_join_drafts(initial, draft)
+                    },
+                    .Followups { initial: draft, pending: more } => {
+                        initial = tty_join_drafts(initial, draft)
+                        for prompt in more { pending.push(prompt.clone()) }
+                    },
+                    .RunStopped { initial: draft } => {
+                        initial = tty_restore_followups(pending, next, initial, draft)
+                        next = pending.len()
+                    },
                 }
             }
         }

@@ -987,6 +987,8 @@ priv fn agent_run_body(
     mut tot: Usage,
     mut steps: u64,
     goal: str,
+    take_followups: () -> Vec<str> from { take_followups },
+    accept_followups: u64 -> () from { accept_followups },
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1017,14 +1019,30 @@ priv fn agent_run_body(
         sys.push(j_encode(j_str(goal)))
     }
     let previous_report = ""
-    for _step in 0..limit {
+    for step in 0..limit {
         if agent_cancelled(cancelled) {
             fail MiniError.Cancelled
+        }
+        let before_followups = history.len()
+        if !goal_mode && step > 0 {
+            for note in take_followups() {
+                history.push(j_obj([("role", j_str("user")), ("content", j_str(note))]))
+            }
         }
         let streamed = agent_stream_step(app, tool_metas, history, sys, goal_mode, cancelled)
         let AgentStreamOutcome { result, ui, partial_text, partial_reason } = move streamed
         app.ui = ui
         steps += 1
+        // Keep follow-ups only once a response confirms delivery. On a failed
+        // exchange the editor can restore them instead of silently losing them.
+        let followup_count = history.len() - before_followups
+        if followup_count > 0 {
+            if result is .Ok(_) {
+                accept_followups(followup_count)
+            } else {
+                history.truncate(before_followups)
+            }
+        }
         if agent_cancelled(cancelled) {
             history.push(assistant_message(
                 interrupted(partial_text),
@@ -1165,7 +1183,9 @@ priv fn agent_run_impl(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     cancelled: || -> bool,
-    goal: str = "",
+    goal: str,
+    take_followups: () -> Vec<str> from { take_followups },
+    accept_followups: u64 -> () from { accept_followups },
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1181,7 +1201,7 @@ priv fn agent_run_impl(
     let tot = Usage {}
     let steps = 0u64
     let outcome: Result<(), MiniError> = try {
-        agent_run_body(mut app, mut mcp, mut history, cancelled, mut tot, mut steps, goal)?
+        agent_run_body(mut app, mut mcp, mut history, cancelled, mut tot, mut steps, goal, take_followups, accept_followups)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1213,7 +1233,7 @@ pub fn run_agent(
     std.sys.Stdio,
     std.sys.Tty,
 } fails { MiniError } {
-    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false })?
+    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, "", { => Vec.new<str>() }, |_| {})?
 }
 
 // run_agent_with_cancel runs the agent loop and stops when cancel is cancelled.
@@ -1234,11 +1254,33 @@ pub fn run_agent_with_cancel(
     std.sys.Tty,
     std.tasks.Tasks,
 } fails { MiniError } {
+    agent_run_watched(mut app, mut mcp, mut history, cancel, goal, { => Vec.new<str>() }, |_| {})?
+}
+
+priv fn agent_run_watched(
+    mut app: AppState,
+    mut mcp: McpManager,
+    mut history: Vec<std.json.Value>,
+    cancel: Option<std.tasks.CancelToken>,
+    goal: str,
+    take_followups: () -> Vec<str> from { take_followups },
+    accept_followups: u64 -> () from { accept_followups },
+) -> () needs {
+    http.Client,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Process,
+    std.sys.Clock,
+    std.sys.Random,
+    std.sys.Stdio,
+    std.sys.Tty,
+    std.tasks.Tasks,
+} fails { MiniError } {
     agent_run_impl(mut app, mut mcp, mut history, || -> bool {
         if cancel is .Some(tok) {
             tok.is_cancelled()
         } else {
             false
         }
-    }, goal)?
+    }, goal, take_followups, accept_followups)?
 }

@@ -261,7 +261,11 @@ argument and file paths, listing the candidates when there are several · paste
 is bracketed and keeps its newlines. Typing `/` opens the command menu. In a
 picker, typing filters, Up/Down move, Enter selects and Esc cancels. Ctrl-C
 clears the line and quits when empty; while a turn runs, Ctrl-C or Esc
-interrupts it and text typed meanwhile starts the next prompt. Ctrl-D quits on
+interrupts it. During a normal model turn, Enter sends typed text with the
+next model request, or starts a new turn if there is no next request. Ctrl-S
+queues it for after the current turn. Alt+Enter still inserts a newline.
+Queued text is sent as a prompt, not run as a slash or shell command. Unsent
+text returns to the editor when the turn is cancelled. Ctrl-D quits on
 an empty line. Submitted lines are kept in `~/.local/share/bmini/history` (the
 last 1000) across sessions; the legacy `~/.local/share/mini/history` is still read. `/hotkeys` prints this key list.
 

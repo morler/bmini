@@ -954,6 +954,71 @@ test "goal agent uses local reads and stops before unapproved tools" {
     }
 }
 
+test "watched agent inserts followups once after tool results" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed,
+        std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture,
+        std.sys.Tty.Live, std.tasks.Tasks.Deterministic,
+    } {
+        agent_t_write("/work/watched.txt", "watch data\n")?
+        AgentTSeqCtl.push(agent_t_tool_reply("watch-1", "read", r#"{"path":"/work/watched.txt"}"#, 5, 1))
+        AgentTSeqCtl.push(agent_t_text_reply("done", 5, 1))
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("start"))])]
+        let drains: u64 = 0
+        let accepted: u64 = 0
+        agent_run_watched(mut app, mut mgr, mut history, .None, "", {
+            =>
+                drains += 1
+                ["next-one", "next-two"]
+        }, |n: u64| { accepted += n })?
+        assert drains == 1u64
+        assert accepted == 2u64
+        assert history.len() == 6u64
+        assert j_get_str(history[2], "tool_call_id") == "watch-1"
+        assert j_get_str(history[3], "content") == "next-one"
+        assert j_get_str(history[4], "content") == "next-two"
+        let reqs = http.ClientStubCtrl.requests()
+        assert !agent_t_req_body(reqs[0]).contains("next-one")
+        let second = agent_t_req_body(reqs[1])
+        assert std.text.count(second, "next-one") == 1u64
+        assert std.text.count(second, "next-two") == 1u64
+    }
+}
+
+test "watched agent does not save followups on an unconfirmed request" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed,
+        std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture,
+        std.sys.Tty.Live, std.tasks.Tasks.Deterministic,
+    } {
+        agent_t_write("/work/watched.txt", "watch data\n")?
+        AgentTSeqCtl.push(agent_t_tool_reply("watch-1", "read", r#"{"path":"/work/watched.txt"}"#, 5, 1))
+        AgentTSeqCtl.push(agent_t_http_reply(400u16, "request rejected"))
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("start"))])]
+        let accepted: u64 = 0
+        let failure: Option<MiniError> = try {
+            agent_run_watched(mut app, mut mgr, mut history, .None, "", { => ["recover me"] }, |n: u64| { accepted += n })?
+            .None
+        } catch { e => .Some(e) }
+        assert failure is .Some(e) && e.text().contains("HTTP 400")
+        assert accepted == 0u64
+        assert history.len() == 3u64
+        assert j_get_str(history[2], "tool_call_id") == "watch-1"
+        let reqs = http.ClientStubCtrl.requests()
+        assert agent_t_req_body(reqs[1]).contains("recover me")
+    }
+}
+
 test "TestRunAgentStreamingToolCalls" {
     let env = agent_t_env("/home/agent")?
     provide {

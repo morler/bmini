@@ -356,6 +356,26 @@ test "tty TestKeyText" {
     }
 }
 
+test "tty watched prompt decoder separates next and after without splitting paste" {
+    let keys = std.bytes.of_str("first\x1b\rline\rqueued\x13\x1b[200~paste\r\nline\x1b[201~\rrest\x03later\rfinal")
+    let got = tty_decode_watch(keys, true)
+    assert got.submitted == [("first\nline", false), ("queued", true), ("paste\nline", false), ("rest", true), ("later", true)]
+    assert got.draft == "final"
+    assert got.cancelled
+    assert tty_pending_followups(got, 1) == ["queued", "paste\nline", "rest", "later"]
+    let split = tty_decode_watch(std.bytes.of_str("queued\rdraft\x1b\x03later"), true)
+    assert split.cancelled
+    assert split.draft == "later"
+    assert tty_pending_followups(split, 0) == ["queued", "draft"]
+    let trailing = tty_decode_watch(std.bytes.of_str("draft\x1b"), true, false)
+    assert !trailing.cancelled && trailing.draft == "draft"
+}
+
+test "tty restores older queued prompts before drafts when a followup stops" {
+    assert tty_restore_followups(["sent", "queued"], 1, "old draft", "new draft") == "queued\nold draft\nnew draft"
+    assert tty_restore_followups(["sent"], 1, "old draft", "new draft") == "old draft\nnew draft"
+}
+
 test "tty TestWatchCancelCollectsText" {
     let (typed, cancelled) = watch_keys(std.bytes.of_str("hi\x1b[A"), true)
     assert typed == "hi"
