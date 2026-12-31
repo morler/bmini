@@ -93,6 +93,22 @@ test "parse stream preserves sparse tool call indexes across batches" {
     assert result.calls[2].args == "{}"
 }
 
+test "parse stream bounds tool call indexes" {
+    let s = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1023,\"id\":\"last\"}]}}]}\n"
+    let st = chat_sse_new()
+    chat_sse_feed(mut st, s, api_test_noop, api_test_noop)?
+    let err: str = try {
+        chat_sse_feed(mut st, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1024}]}}]}\n", api_test_noop, api_test_noop)?
+        ""
+    } catch {
+        err => err.text()
+    }
+    assert err == "Chat SSE tool call index 1024 exceeds the limit of 1023"
+    let result = chat_sse_finish(move st)
+    assert result.calls.len() == 1024u64
+    assert result.calls[1023].id == "last"
+}
+
 test "parse stream error event and malformed json" {
     let err1: str = try {
         let _ = parse_stream_sse("data: {\"error\":{\"message\":\"boom\"}}\ndata: [DONE]\n", api_test_noop, api_test_noop)?

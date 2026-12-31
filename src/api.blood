@@ -20,6 +20,7 @@ priv const API_SUPERGROK_URL: str = "https://cli-chat-proxy.grok.com/v1"
 priv const API_CODEX_ORIGINATOR: str = "codex_cli_rs"
 priv const API_CODEX_CLIENT_VERSION: str = "0.177.4"
 priv const API_GROK_CLIENT_VERSION: str = "1.0.106"
+priv const CHAT_SSE_MAX_TOOL_CALLS: u64 = 1024
 
 priv fn api_think_levels() -> Vec<str> {
     let out: Vec<str> = []
@@ -200,6 +201,9 @@ priv fn chat_sse_process_line(
                                                 continue
                                             }
                                             let idx: u64 = idx_i.to_u64()
+                                            if idx >= CHAT_SSE_MAX_TOOL_CALLS {
+                                                fail MiniError.Message { msg: "Chat SSE tool call index $idx exceeds the limit of ${CHAT_SSE_MAX_TOOL_CALLS - 1}" }
+                                            }
                                             if st.result.calls.len() <= idx {
                                                 // Bound the reservation by the batch, not an untrusted sparse index.
                                                 let missing = idx - st.result.calls.len() + 1
