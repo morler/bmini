@@ -819,6 +819,34 @@ test "stream chat with tools streaming callbacks and chunked utf8" {
     }
 }
 
+test "cancelled streaming body closes before the next event" {
+    for provider in ["custom", "codex"] {
+        let stub_cfg = http.ClientStubConfig.empty().with_chunk_size(1u64)
+        provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+            http.ClientStubCtrl.on_post("/chat/completions", 200u16,
+                "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"second\"}}]}\n\ndata: [DONE]\n\n")
+            http.ClientStubCtrl.on_post("/responses", 200u16,
+                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"second\"}\n\n")
+            let got = std.sync.Mutex.new("")
+            let stopped = false
+            let cfg = Config { provider: provider.clone(), base_url: "http://local.test", model: "m" }
+            try {
+                let _ = stream_chat_cancelable(cfg, "", "sys", [], [],
+                    |s: str| { std.sync.Mutex.with(got, |mut text: str| { text.push(s) }) },
+                    api_test_noop,
+                    || -> bool { std.sync.Mutex.with(got, |mut text: str| -> bool { !text.is_empty() }) },
+                )?
+            } catch {
+                e => { if e is MiniError.Cancelled { stopped = true } }
+            }
+            let text = std.sync.Mutex.into_inner(move got)
+            assert stopped && text == "first"
+            assert http.ClientStubCtrl.request_count() == 1u64
+            assert http.ClientStubCtrl.open_body_count() == 0u64
+        }
+    }
+}
+
 test "stream chat with tools codex responses path headers and body" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
     provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {

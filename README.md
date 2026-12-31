@@ -265,6 +265,7 @@ last 1000) across sessions; the legacy `~/.local/share/mini/history` is still re
 | `/fork` | fork before an earlier typed message and put its text in the next prompt |
 | `/clone` | copy the session to a new id and print it |
 | `/compact [instructions]` | summarize the history now, keeping what the instructions ask for |
+| `/goal <goal>` | work through a goal without typing “continue” after each response |
 | `/undo` | revert file edits made in the last turn |
 | `/copy` | copy the last answer to the clipboard |
 | `/export [path]` | write the session as Markdown, or JSON lines when the path ends in `.jsonl` |
@@ -274,6 +275,15 @@ last 1000) across sessions; the legacy `~/.local/share/mini/history` is still re
 | `/reasoning [on\|off]`, `/show-thinking [on\|off]` | enable, disable or toggle showing model thinking (saved to config) |
 | `/help` | list commands and their notes |
 | `/quit`, `/exit` | quit bmini |
+
+While `/goal` runs, press Ctrl-C or Esc to stop it. Cancellation takes effect at
+the next checkpoint; an in-flight I/O operation may need to return first.
+Goal mode uses only local read, grep, and glob. Requests for other tools stop
+the run instead of granting permission.
+It also stops when the model reports completion, asks for input, cannot make
+progress, or reaches the lower of 12 model steps and `BMINI_STEPS`. Each round
+reports progress and what remains. Use a normal prompt if you want to explicitly
+request work outside goal mode.
 
 A line starting with `!` runs the rest as a shell command, shows its output and
 adds it to the conversation, without calling the model.

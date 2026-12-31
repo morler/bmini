@@ -402,6 +402,7 @@ priv fn tty_run_agent_plain(
     mut app: AppState,
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
+    goal: str = "",
 ) -> Option<MiniError> needs {
     http.Client,
     std.sys.Env,
@@ -414,7 +415,7 @@ priv fn tty_run_agent_plain(
     std.tasks.Tasks,
 } {
     let outcome: Result<(), MiniError> = try {
-        run_agent_with_cancel(mut app, mut mcp, mut history, Option.None)?
+        run_agent_with_cancel(mut app, mut mcp, mut history, Option.None, goal)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -497,6 +498,7 @@ priv fn tty_run_agent_watched(
     mut app: AppState,
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
+    goal: str = "",
 ) -> (bool, str, Option<MiniError>) needs {
     http.Client,
     std.sys.Env,
@@ -520,7 +522,7 @@ priv fn tty_run_agent_watched(
             std.sync.Shared.release_mutex(move h)
         }
         let outcome: Result<(), MiniError> = try {
-            run_agent_with_cancel(mut app, mut mcp, mut history, Option.Some(token))?
+            run_agent_with_cancel(mut app, mut mcp, mut history, Option.Some(token), goal)?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -546,6 +548,7 @@ priv fn tty_run_agent_maybe_watched(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     live_watch: bool,
+    goal: str = "",
 ) -> (bool, str, Option<MiniError>) needs {
     http.Client,
     std.sys.Env,
@@ -559,9 +562,9 @@ priv fn tty_run_agent_maybe_watched(
     std.tasks.Tasks,
 } {
     if live_watch {
-        return tty_run_agent_watched(mut app, mut mcp, mut history)
+        return tty_run_agent_watched(mut app, mut mcp, mut history, goal)
     }
-    let err_opt = tty_run_agent_plain(mut app, mut mcp, mut history)
+    let err_opt = tty_run_agent_plain(mut app, mut mcp, mut history, goal)
     (false, "", err_opt)
 }
 
@@ -594,6 +597,7 @@ priv fn tty_step_impl(
 
     if line.starts_with("/") {
         let out = cmd_exec(mut app, mut sess, mut history, line)
+        let goal = if out is .RunGoal { text } { text.clone() } else { "" }
         match out {
             .Quit => return TtyStep.Quit,
             .NextPrompt { text } => return TtyStep.Continue { initial: text },
@@ -614,18 +618,27 @@ priv fn tty_step_impl(
                 app.mcp_tools = mcp_list_tools(mcp)
                 return TtyStep.Continue { initial: "" }
             }
-            .RunPrompt { text: _ } => {
+            .RunPrompt { .. } | .RunGoal { .. } => {
                 let (cancelled, typed, err_opt) = tty_run_agent_maybe_watched(
                     mut app,
                     mut mcp,
                     mut history,
                     live_watch,
+                    goal,
                 )
                 tty_need_nl(mut app)
                 if cancelled {
-                    tty_print_err("interrupted")
+                    if goal.is_empty() {
+                        tty_print_err("interrupted")
+                    } else {
+                        tty_print_err("Goal stopped: cancelled. Remaining: goal completion not verified.")
+                    }
                 } else if err_opt is .Some(e) {
-                    tty_print_err(ansi_red("error: ${e.text()}"))
+                    if goal.is_empty() {
+                        tty_print_err(ansi_red("error: ${e.text()}"))
+                    } else {
+                        tty_print_err(ansi_red("Goal stopped: ${e.text()}. Remaining: goal completion not verified."))
+                    }
                 }
                 save_session(mut sess, history)
                 return TtyStep.Continue { initial: typed }

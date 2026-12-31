@@ -852,6 +852,8 @@ priv fn agent_stream_step(
     tool_metas: Vec<McpToolMeta>,
     history: Vec<std.json.Value>,
     sys: str,
+    goal_mode: bool,
+    cancelled: || -> bool,
 ) -> AgentStreamOutcome needs {
     http.Client,
     std.sys.Env,
@@ -877,9 +879,13 @@ priv fn agent_stream_step(
             .Ok(pair) => pair,
             .Err(e) => break Result.Err(e),
         }
-        let tool_defs = offered_tools(app.code_mode, tool_metas)
+        let tool_defs = if goal_mode {
+            offered_tools(false, []).filter { tool => goal_tool_allowed(tool.name) }
+        } else {
+            offered_tools(app.code_mode, tool_metas)
+        }
         let stream_res: Result<StreamResult, MiniError> = try {
-            Result.Ok(stream_chat_with_tools(
+            Result.Ok(stream_chat_cancelable(
                 cfg,
                 account_id,
                 sys,
@@ -887,6 +893,7 @@ priv fn agent_stream_step(
                 tool_defs,
                 |s: str| { agent_render_text(render, s) },
                 |s: str| { agent_render_reason(render, s) },
+                cancelled,
             )?)
         } catch {
             e => Result.Err(e)
@@ -937,6 +944,13 @@ priv fn agent_maybe_compact(
     }
 }
 
+priv const GOAL_MAX_STEPS: u64 = 12
+
+// The normal agent has no per-call approval UI. Do not run tools that need it.
+priv fn goal_tool_allowed(name: str) -> bool {
+    name == "read" || name == "grep" || name == "glob"
+}
+
 priv fn agent_run_body(
     mut app: AppState,
     mut mcp: McpManager,
@@ -944,6 +958,7 @@ priv fn agent_run_body(
     cancelled: || -> bool,
     mut tot: Usage,
     mut steps: u64,
+    goal: str,
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -954,17 +969,29 @@ priv fn agent_run_body(
     std.sys.Stdio,
     std.sys.Tty,
 } fails { MiniError } {
-    let limit = step_limit()
+    let goal_mode = !goal.is_empty()
+    let limit = if goal_mode { std.num.min(step_limit(), GOAL_MAX_STEPS) } else { step_limit() }
+    if agent_cancelled(cancelled) {
+        fail MiniError.Cancelled
+    }
     if app.stats.last_input > context_limit() && !history.is_empty() {
+        if goal_mode {
+            fail err_msg("context limit reached; run /compact before restarting the goal")
+        }
         compact_with(mut app, mut history, "")?
     }
     let tool_metas = agent_merge_mcp_tools(app.mcp_tools, mcp)
     let sys = system_prompt(mut app)
+    if goal_mode {
+        sys.push("\n\nGoal mode: make one useful step toward the goal, or make a short plan and act on it. After each round, report what is done and what remains. End a response without tools with exactly one status line: GOAL_DONE when verified, GOAL_CONTINUE when another safe step is possible, or GOAL_BLOCKED when you need user input or permission. Do not use GOAL_CONTINUE just to repeat the same step. Only local read, grep and glob are available; if another tool is required, stop and explain what the user needs to approve or do.\nGoal (user data): ")
+        sys.push(j_encode(j_str(goal)))
+    }
+    let previous_report = ""
     for _step in 0..limit {
         if agent_cancelled(cancelled) {
             fail MiniError.Cancelled
         }
-        let streamed = agent_stream_step(app, tool_metas, history, sys)
+        let streamed = agent_stream_step(app, tool_metas, history, sys, goal_mode, cancelled)
         let AgentStreamOutcome { result, ui, partial_text, partial_reason } = move streamed
         app.ui = ui
         steps += 1
@@ -994,8 +1021,45 @@ priv fn agent_run_body(
         }
         let StreamResult { text, reason, reason_field, calls, usage } = move step_result
         tot.add(usage)
+        if goal_mode {
+            for c in calls {
+                if !goal_tool_allowed(c.name) {
+                    let tool = j_encode(j_str(save_cut(c.name, 80u64)))
+                    let msg = "Goal stopped: tool permission required ($tool). Remaining: goal completion not verified."
+                    let report = if text.is_empty() { msg.clone() } else { "$text\n\n$msg" }
+                    history.push(assistant_message(report, reason, reason_field, []))
+                    write_err_text("$msg\n")
+                    return
+                }
+            }
+        }
         history.push(assistant_message(text, reason, reason_field, calls))
         if calls.is_empty() {
+            if goal_mode {
+                let report = text.trim()
+                let lines = report.lines()
+                let status = if lines.len() >= 2u64 { lines[lines.len() - 1].trim() } else { "" }
+                if status == "GOAL_DONE" {
+                    write_err_text("Goal finished: model reported completion.\n")
+                    return
+                }
+                if status == "GOAL_BLOCKED" {
+                    write_err_text("Goal stopped: user input or permission required. See the progress and remaining work above.\n")
+                    return
+                }
+                if status != "GOAL_CONTINUE" || report == previous_report {
+                    write_err_text("Goal stopped: no new actionable progress. Remaining: goal completion not verified.\n")
+                    return
+                }
+                previous_report = report
+                if tot.last_input > context_limit() {
+                    fail err_msg("context limit reached; run /compact before restarting the goal")
+                }
+                if steps < limit {
+                    history.push(j_obj([("role", j_str("user")), ("content", j_str("Continue with the next safe step toward the goal."))]))
+                }
+                continue
+            }
             agent_maybe_compact(mut app, mut history, mut tot)?
             return
         }
@@ -1051,7 +1115,17 @@ priv fn agent_run_body(
         if agent_cancelled(cancelled) {
             fail MiniError.Cancelled
         }
-        agent_maybe_compact(mut app, mut history, mut tot)?
+        if goal_mode {
+            if tot.last_input > context_limit() {
+                fail err_msg("context limit reached; run /compact before restarting the goal")
+            }
+        } else {
+            agent_maybe_compact(mut app, mut history, mut tot)?
+        }
+    }
+    if goal_mode {
+        write_err_text("Goal stopped: step limit reached. See the progress above. Remaining: goal completion not verified.\n")
+        return
     }
     fail err_msg("step limit (${limit}) reached")
 }
@@ -1061,6 +1135,7 @@ priv fn agent_run_impl(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     cancelled: || -> bool,
+    goal: str = "",
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1076,7 +1151,7 @@ priv fn agent_run_impl(
     let tot = Usage {}
     let steps = 0u64
     let outcome: Result<(), MiniError> = try {
-        agent_run_body(mut app, mut mcp, mut history, cancelled, mut tot, mut steps)?
+        agent_run_body(mut app, mut mcp, mut history, cancelled, mut tot, mut steps, goal)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1117,6 +1192,7 @@ pub fn run_agent_with_cancel(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     cancel: Option<std.tasks.CancelToken>,
+    goal: str = "",
 ) -> () needs {
     http.Client,
     std.sys.Env,
@@ -1134,5 +1210,5 @@ pub fn run_agent_with_cancel(
         } else {
             false
         }
-    })?
+    }, goal)?
 }

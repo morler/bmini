@@ -926,6 +926,32 @@ test "reload config preserves session and updates settings" {
     }
 }
 
+test "goal command validates and records its argument" {
+    provide {
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+        std.sys.Clock.Test,
+        std.sys.Net.Live,
+        http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let app = AppState { cfg: Config { provider: "opencode", key: "k" } }
+        let sess = SessionState {}
+        let history: Vec<std.json.Value> = []
+        assert cmd_exec(mut app, mut sess, mut history, "/goal  ") is .Handled
+        assert history.is_empty()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("usage: /goal <goal>")
+        let out = cmd_exec(mut app, mut sess, mut history, "/goal  compare the files  ")
+        assert out == CmdOutcome.RunGoal { text: "compare the files" }
+        assert history.len() == 1u64
+        assert j_get_str(history[0], "role") == "user"
+        assert j_get_str(history[0], "content") == "compare the files"
+        assert http.ClientStubCtrl.request_count() == 0u64
+    }
+}
+
 test "hotkeys help code reasoning and quit" {
     provide {
         std.sys.MemFs,

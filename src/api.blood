@@ -1373,11 +1373,15 @@ priv fn api_stream_success_body(
     responses_wire: bool,
     on_text: str -> (),
     on_reason: str -> (),
+    cancelled: || -> bool,
 ) -> StreamResult needs { http.Client } fails { MiniError } {
     let pending: Vec<u8> = []
     if responses_wire {
         let st: ResponsesSseState = responses_sse_new()
         loop {
+            if cancelled() {
+                fail MiniError.Cancelled
+            }
             let chunk_res: Result<http.ClientBodyChunk, http.ClientError> = try {
                 .Ok(http.Client.read_body(mut body, 65_536u64)?)
             } catch {
@@ -1386,6 +1390,9 @@ priv fn api_stream_success_body(
             let chunk: http.ClientBodyChunk = match chunk_res {
                 .Ok(c) => c,
                 .Err(err) => fail err_msg(http.ClientError.describe(err)),
+            }
+            if cancelled() {
+                fail MiniError.Cancelled
             }
             if !chunk.data.is_empty() {
                 pending.push_bytes(chunk.data.view_of())
@@ -1416,6 +1423,9 @@ priv fn api_stream_success_body(
     } else {
         let st: ChatSseState = chat_sse_new()
         loop {
+            if cancelled() {
+                fail MiniError.Cancelled
+            }
             let chunk_res: Result<http.ClientBodyChunk, http.ClientError> = try {
                 .Ok(http.Client.read_body(mut body, 65_536u64)?)
             } catch {
@@ -1424,6 +1434,9 @@ priv fn api_stream_success_body(
             let chunk: http.ClientBodyChunk = match chunk_res {
                 .Ok(c) => c,
                 .Err(err) => fail err_msg(http.ClientError.describe(err)),
+            }
+            if cancelled() {
+                fail MiniError.Cancelled
             }
             if !chunk.data.is_empty() {
                 pending.push_bytes(chunk.data.view_of())
@@ -1462,6 +1475,7 @@ priv fn api_post_stream_attempt(
     responses_wire: bool,
     on_text: str -> (),
     on_reason: str -> (),
+    cancelled: || -> bool,
 ) -> ApiStreamAttempt needs { http.Client, std.sys.Env } fails { MiniError } {
     let req0: http.ClientRequest = http.ClientRequest.post(endpoint)
     let req1: http.ClientRequest = apply_provider_headers(req0, cfg, cfg.key, account_id)?
@@ -1472,6 +1486,9 @@ priv fn api_post_stream_attempt(
     }
     req = req.with_timeout(http.ClientTimeout.streaming())
 
+    if cancelled() {
+        fail MiniError.Cancelled
+    }
     let open_res: Result<http.OpenedResponse, http.ClientError> = try {
         .Ok(http.Client.open(req)?)
     } catch {
@@ -1485,8 +1502,11 @@ priv fn api_post_stream_attempt(
         http.OpenedResponse.into_parts(move opened)
     defer http.Client.close_body_quiet(move body)
 
+    if cancelled() {
+        fail MiniError.Cancelled
+    }
     if status == 200u16 {
-        let result: StreamResult = api_stream_success_body(mut body, responses_wire, on_text, on_reason)?
+        let result: StreamResult = api_stream_success_body(mut body, responses_wire, on_text, on_reason, cancelled)?
         return ApiStreamAttempt.Done { result }
     }
 
@@ -1520,16 +1540,23 @@ priv fn api_post_stream_at(
     responses_wire: bool,
     on_text: str -> (),
     on_reason: str -> (),
+    cancelled: || -> bool,
 ) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let attempt: u64 = 0
     loop {
+        if cancelled() {
+            fail MiniError.Cancelled
+        }
         let outcome: ApiStreamAttempt = api_post_stream_attempt(
-            cfg, account_id, endpoint, body_text, responses_wire, on_text, on_reason,
+            cfg, account_id, endpoint, body_text, responses_wire, on_text, on_reason, cancelled,
         )?
         match outcome {
             .Done { result } => return result,
             .FastFail { err } => fail err,
             .Retry { err } => {
+                if cancelled() {
+                    fail MiniError.Cancelled
+                }
                 if attempt >= 3u64 {
                     fail err
                 }
@@ -1556,19 +1583,32 @@ pub fn stream_chat_with_tools(
     on_text: str -> (),
     on_reason: str -> (),
 ) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+    stream_chat_cancelable(cfg, account_id, system_prompt, history, tools, on_text, on_reason, || -> bool { false })?
+}
+
+priv fn stream_chat_cancelable(
+    cfg: Config,
+    account_id: str,
+    system_prompt: str,
+    history: Vec<std.json.Value>,
+    tools: Vec<ToolDef>,
+    on_text: str -> (),
+    on_reason: str -> (),
+    cancelled: || -> bool,
+) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let msgs: Vec<std.json.Value> = messages_for(history, system_prompt)
     if cfg.provider == "codex" {
         let body: std.json.Value = responses_body(cfg, msgs, responses_tool_schemas_for(tools), "")
         let body_text: str = j_encode(body)
         let endpoint: str = cfg.base_url.clone()
         endpoint.push("/responses")
-        api_post_stream_at(cfg, account_id, endpoint, body_text, true, on_text, on_reason)?
+        api_post_stream_at(cfg, account_id, endpoint, body_text, true, on_text, on_reason, cancelled)?
     } else {
         let body: std.json.Value = chat_body(cfg, msgs, tool_schemas_for(tools), "")
         let body_text: str = j_encode(body)
         let endpoint: str = cfg.base_url.clone()
         endpoint.push("/chat/completions")
-        api_post_stream_at(cfg, account_id, endpoint, body_text, false, on_text, on_reason)?
+        api_post_stream_at(cfg, account_id, endpoint, body_text, false, on_text, on_reason, cancelled)?
     }
 }
 
@@ -1588,6 +1628,7 @@ pub fn complete_chat_with_tools(
             cfg, account_id, endpoint, body_text, true,
             |s: str| { let _ = s },
             |s: str| { let _ = s },
+            || -> bool { false },
         )?
     } else {
         let body: std.json.Value = chat_body(cfg, msgs, tool_schemas_for(tools), "none")
@@ -1598,6 +1639,7 @@ pub fn complete_chat_with_tools(
             cfg, account_id, endpoint, body_text, false,
             |s: str| { let _ = s },
             |s: str| { let _ = s },
+            || -> bool { false },
         )?
     }
     (result.text, result.usage)

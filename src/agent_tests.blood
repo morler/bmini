@@ -765,6 +765,7 @@ test "TestRunAgentCancelled" {
         let tok = cs.token()
         cs.cancel()
         let cancelled = false
+        let goal_cancelled = false
         try {
             run_agent_with_cancel(mut app, mut mgr, mut history, Option.Some(tok))?
         } catch {
@@ -775,9 +776,16 @@ test "TestRunAgentCancelled" {
                 }
             }
         }
+        try {
+            run_agent_with_cancel(mut app, mut mgr, mut history, Option.Some(tok), "review files")?
+        } catch {
+            e => {
+                if e is MiniError.Cancelled { goal_cancelled = true }
+            }
+        }
         cs.close()
         mcp_close_all(move mgr)
-        assert cancelled
+        assert cancelled && goal_cancelled
         assert http.ClientStubCtrl.request_count() == 0u64
         assert history.len() == 1u64
         assert std.sys.Stdio.Capture.stderr_text()?.contains("0 steps")
@@ -789,6 +797,102 @@ test "TestRunAgentCancelled" {
 // ============================================================================
 // Streaming agent loop tests
 // ============================================================================
+
+test "goal agent stops only on an explicit safe outcome" {
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        AgentTSeqCtlMem,
+        AgentTSeqClient,
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
+        std.tasks.Tasks.Deterministic,
+    } {
+        std.sys.Env.Test.set("HOME", "/home/goal")
+        let cases = [
+            ("Done: read the first file. Remaining: compare the second.\nGOAL_CONTINUE", "Done: compared both files. Remaining: none.\nGOAL_DONE", "model reported completion", "12", 2u64),
+            ("Which file should I read?\nGOAL_BLOCKED", "", "user input or permission required", "12", 1u64),
+            ("Work is incomplete.\nGOAL_CONTINUE\nThis is not a status line.", "", "no new actionable progress", "12", 1u64),
+            ("Done: first file. Remaining: second.\nGOAL_CONTINUE", "", "step limit reached", "1", 1u64),
+            ("Done: first file. Remaining: second.\nGOAL_CONTINUE", "Done: first file. Remaining: second.\nGOAL_CONTINUE\n", "no new actionable progress", "12", 2u64),
+        ]
+        for c in cases {
+            std.sys.Env.Test.set("BMINI_STEPS", c.3)
+            std.sys.Stdio.Capture.clear_stderr()
+            let before = http.ClientStubCtrl.request_count()
+            AgentTSeqCtl.push(agent_t_text_reply(c.0, 10i64, 2i64))
+            if !c.1.is_empty() {
+                AgentTSeqCtl.push(agent_t_text_reply(c.1, 10i64, 2i64))
+            }
+            let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+            let mgr = McpManager {}
+            let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("compare files"))])]
+            let err: Option<MiniError> = try {
+                run_agent_with_cancel(mut app, mut mgr, mut history, .None, "compare files")?
+                .None
+            } catch {
+                e => .Some(e)
+            }
+            mcp_close_all(move mgr)
+            assert err.is_none()
+            assert http.ClientStubCtrl.request_count() - before == c.4
+            assert AgentTSeqCtl.remaining() == 0u64
+            assert std.sys.Stdio.Capture.stderr_text()?.contains(c.2)
+            if c.4 == 2u64 {
+                assert j_get_str(history[2], "content") == "Continue with the next safe step toward the goal."
+            } else {
+                assert history.len() == 2u64
+            }
+        }
+    }
+}
+
+test "goal agent uses local reads and stops before unapproved tools" {
+    provide {
+        http.Client.Stub(http.ClientStubConfig.empty()),
+        AgentTSeqCtlMem,
+        AgentTSeqClient,
+        std.sys.MemFs,
+        std.sys.Env.Test,
+        std.sys.Random.Fixed,
+        std.sys.Clock.Test,
+        std.sys.Process.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Tty.Live,
+        std.tasks.Tasks.Deterministic,
+    } {
+        std.sys.Env.Test.set("HOME", "/home/goal")
+        agent_t_write("/work/file.txt", "keep me\n")?
+        AgentTSeqCtl.push(agent_t_tool_reply("r1", "read", r#"{"path":"/work/file.txt"}"#, 5i64, 1i64))
+        AgentTSeqCtl.push(agent_t_tool_reply("w1", "write", r#"{"path":"/work/file.txt","content":"wrong"}"#, 5i64, 1i64))
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" }, code_mode: true }
+        let mgr = McpManager {}
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("review files"))])]
+        let err: Option<MiniError> = try {
+            run_agent_with_cancel(mut app, mut mgr, mut history, .None, "review files")?
+            .None
+        } catch {
+            e => .Some(e)
+        }
+        mcp_close_all(move mgr)
+        assert err.is_none()
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs.len() == 2u64
+        let body = agent_t_req_body(reqs[0])
+        assert body.contains("\"name\":\"read\"")
+        assert !body.contains("\"name\":\"write\"")
+        assert !body.contains("\"name\":\"code\"")
+        assert j_get_str(history[2], "role") == "tool"
+        assert j_get_str(history[2], "content").contains("keep me")
+        assert !j_has(history[3], "tool_calls")
+        assert std.sys.Fs.read_text("/work/file.txt")? == "keep me\n"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("tool permission required (\"write\")")
+    }
+}
 
 test "TestRunAgentStreamingToolCalls" {
     let env = agent_t_env("/home/agent")?

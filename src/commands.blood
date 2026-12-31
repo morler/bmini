@@ -25,6 +25,7 @@ pub enum CmdOutcome {
     Compact { instructions: str },
     Reload,
     RunPrompt { text: str },
+    RunGoal { text: str },
 }
 
 /// Buffered byte input for one slash command, preserving leftover keys between
@@ -99,6 +100,7 @@ pub fn cmd_defs() -> Vec<CmdDef> {
         cmd_def_named("/fork", "fork from an earlier message", []),
         cmd_def_named("/clone", "copy the current session", []),
         cmd_def_named("/compact", "summarize the history now", []),
+        cmd_def_named("/goal", "work toward a goal across turns", []),
         cmd_def_named("/undo", "undo file edits from the last turn", []),
         cmd_def_named("/copy", "copy the last answer", []),
         cmd_def_named("/export", "export the session", []),
@@ -1840,6 +1842,18 @@ pub fn cmd_exec(
     }
     if canon == "/compact" {
         return cmd_compact(app, history, rest)
+    }
+    if canon == "/goal" {
+        if rest.is_empty() {
+            cmd_print_err("usage: /goal <goal>")
+            return CmdOutcome.Handled
+        }
+        if cfg_key_error(app.cfg) is .Some(e) {
+            cmd_err(e)
+            return CmdOutcome.Handled
+        }
+        history.push(j_obj([("role", j_str("user")), ("content", j_str(rest))]))
+        return CmdOutcome.RunGoal { text: rest }
     }
     if canon == "/undo" {
         cmd_undo(mut app)
