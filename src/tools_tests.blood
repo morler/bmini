@@ -539,12 +539,16 @@ priv layer TerminalSetupTest: std.sys.Tty needs { std.sys.Stdio } {
     fn winsize(_fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } {
         std.sys.Winsize { rows: 24u16, cols: 80u16, x_pixels: 0u16, y_pixels: 0u16 }
     }
-    fn raw_mode(_fd: std.os.Fd) -> std.sys.TtyMode fails { std.sys.IoError } {
-        std.sys.TtyMode { words: [42u64; 9] }
+    fn raw_mode(fd: std.os.Fd) -> std.sys.TtyMode fails { std.sys.IoError } {
+        assert fd.borrow().raw_fd() == 0i32
+        std.sys.TtyMode { words: [11u64, 22u64, 33u64, 44u64, 55u64, 66u64, 77u64, 88u64, 99u64] }
     }
-    fn restore(_fd: std.os.Fd, mode: std.sys.TtyMode) fails { std.sys.IoError } {
-        let word = std.text.show(mode.words[0])
-        std.sys.Stdio.eprintln(std.text.concat("restored ", word))
+    fn restore(fd: std.os.Fd, mode: std.sys.TtyMode) fails { std.sys.IoError } {
+        assert fd.borrow().raw_fd() == 0i32
+        for i in 0..9u64 {
+            assert mode.words[i] == (i + 1) * 11
+        }
+        std.sys.Stdio.eprintln("restored")
     }
 }
 
@@ -555,6 +559,6 @@ test "TestTerminalSetup" {
         sys_restore()
         sys_output_setup()
         sys_output_restore()
-        assert std.sys.Stdio.Capture.stderr_text()? == "restored 42\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "restored\n"
     }
 }
