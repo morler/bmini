@@ -283,20 +283,20 @@ pub fn ed_pos_at(buf: [u32], start: u64, col: u64) -> u64 {
     i
 }
 
-pub fn ed_move_up(buf: [u32], pos: u64) -> (u64, bool) {
+pub fn ed_move_up(buf: [u32], pos: u64, col: Option<u64> = Option.None) -> (u64, bool) {
     let start = ed_line_start(buf, pos)
     if start == 0 {
         return (pos, false)
     }
-    (ed_snap(buf, ed_pos_at(buf, ed_line_start(buf, start - 1), ed_col(buf, pos))), true)
+    (ed_snap(buf, ed_pos_at(buf, ed_line_start(buf, start - 1), col ?? ed_col(buf, pos))), true)
 }
 
-pub fn ed_move_down(buf: [u32], pos: u64) -> (u64, bool) {
+pub fn ed_move_down(buf: [u32], pos: u64, col: Option<u64> = Option.None) -> (u64, bool) {
     let end = ed_line_end(buf, pos)
     if end == buf.len() {
         return (pos, false)
     }
-    (ed_snap(buf, ed_pos_at(buf, end + 1, ed_col(buf, pos))), true)
+    (ed_snap(buf, ed_pos_at(buf, end + 1, col ?? ed_col(buf, pos))), true)
 }
 
 pub fn ed_word_left(buf: [u32], pos: u64) -> u64 {
@@ -1059,6 +1059,7 @@ pub fn read_line(
     mut cut: Vec<u32>,
 ) -> EditorResult needs { std.sys.Stdio, std.sys.Fs } {
     let state = EditorState.new(prompt, initial, history, width, menu, command_names, arg_specs)
+    let target_col: Option<u64> = .None
     state.redraw(mut sink)
     loop {
         let poll = next()
@@ -1074,6 +1075,7 @@ pub fn read_line(
             continue
         }
 
+        let prev_col = std.mem.take(mut target_col)
         if b == '\r' || b == '\n' {
             let line = ed_runes_to_str(state.buf)
             if state.menu_active() && state.menu_cands.len() > 0 && !ed_has_command(state.menu, line) {
@@ -1229,8 +1231,10 @@ pub fn read_line(
                             }
                             state.menu_top = ed_pick_scroll(state.menu_top, state.menu_sel, state.menu_cands.len(), ED_MENU_ROWS)
                         } else {
-                            let (p, moved) = ed_move_up(state.buf, state.pos)
+                            let col = prev_col ?? ed_col(state.buf, state.pos)
+                            let (p, moved) = ed_move_up(state.buf, state.pos, .Some(col))
                             if moved {
+                                target_col = .Some(col)
                                 state.pos = p
                             } else if state.hidx > 0 {
                                 if state.hidx == state.history.len() {
@@ -1250,8 +1254,10 @@ pub fn read_line(
                             }
                             state.menu_top = ed_pick_scroll(state.menu_top, state.menu_sel, state.menu_cands.len(), ED_MENU_ROWS)
                         } else {
-                            let (p, moved) = ed_move_down(state.buf, state.pos)
+                            let col = prev_col ?? ed_col(state.buf, state.pos)
+                            let (p, moved) = ed_move_down(state.buf, state.pos, .Some(col))
                             if moved {
+                                target_col = .Some(col)
                                 state.pos = p
                             } else if state.hidx < state.history.len() {
                                 state.hidx += 1
