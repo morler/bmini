@@ -1,6 +1,6 @@
 # bmini
 
-`bmini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.27`, Clang 16+, LLD). It is a fork of [arnavprabhu/mini](https://github.com/arnavprabhu/mini) and reads older `mini` paths and `MINI_*` environment variables for compatibility.
+`bmini` is a terminal coding agent written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`, Clang 16+, LLD). It is a fork of [arnavprabhu/mini](https://github.com/arnavprabhu/mini) and reads older `mini` paths and `MINI_*` environment variables for compatibility.
 
 ## Commands
 
