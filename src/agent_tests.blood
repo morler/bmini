@@ -1022,6 +1022,7 @@ test "watched agent does not save followups on an unconfirmed request" {
 test "TestRunAgentStreamingToolCalls" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -1176,6 +1177,7 @@ priv fn agent_t_incomplete_tool_reply(
 test "TestRunAgentLengthFinishDoesNotExecuteTools" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -1221,6 +1223,7 @@ test "TestRunAgentLengthFinishDoesNotExecuteTools" {
 test "TestRunAgentIncompleteResponsesDoesNotExecuteTools" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -1299,6 +1302,7 @@ test "TestSubagentLengthFinishReturnsTextWithoutExecutingTools" {
 test "TestRunAgentWriteUndo" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -1352,6 +1356,7 @@ test "TestRunAgentStepLimit" {
     ))
     let env = std.sys.EnvMap.from([("HOME", "/home/agent"), ("MINI_STEPS", "2")])?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -1391,6 +1396,7 @@ test "TestRunAgentAutoCompact" {
     let stub_cfg = http.ClientStubConfig.empty().with_default_reply(agent_t_text_reply("done", 100i64, 5i64))
     let env = std.sys.EnvMap.from([("HOME", "/home/agent"), ("MINI_CONTEXT", "50")])?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -1437,6 +1443,7 @@ test "TestRunAgentAutoCompact" {
 test "TestRunAgent401RefreshesOnce" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,

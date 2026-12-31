@@ -213,6 +213,7 @@ pub fn builtin_tools() -> Vec<ToolDef> {
         params: [
             param("prompt", "string", "self-contained task for the subagent", true),
             param("read_only", "boolean", "restrict subagent to read-only tools (default false)", false),
+            param("independent", "boolean", "can run concurrently with other independent read-only tasks in this batch", false),
         ],
         read_only: false,
     })

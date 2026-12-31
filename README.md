@@ -194,8 +194,14 @@ and drops those flag overrides.
 | `glob` | `pattern*`, `[path]` | find files matching a glob pattern (uses `bgrep`, then `rg`, then pure Blood) |
 | `search` | `query*` | web search (DuckDuckGo) |
 | `fetch` | `url*` | fetch a URL as readable text |
-| `agent` | `prompt*`, `[read_only]` | run an isolated single-turn subagent and return its final answer |
+| `agent` | `prompt*`, `[read_only]`, `[independent]` | run an isolated single-turn subagent and return its final answer |
 | `code` | `script*`, `[timeout]` | run a bash script (codemode) |
+
+A batch of two or more `agent` calls can run up to three subagents at once
+when every call sets both `read_only: true` and `independent: true`. Only
+mark tasks independent if none needs another task’s result. Results are
+returned in call order. Mixed batches, writable subagents, and providers
+that can refresh OAuth credentials (including ClinePass) stay serial.
 
 The built-in `search` and `fetch` tools use `http_proxy`/`HTTP_PROXY` or
 `https_proxy`/`HTTPS_PROXY` for the matching URL scheme, falling back to

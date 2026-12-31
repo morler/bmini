@@ -1,0 +1,158 @@
+namespace bmini
+
+priv fn parallel_test_call(i: u64) -> Call {
+    Call { id: "$i", name: "agent", args: j_encode(j_obj([
+        ("prompt", j_str("child-$i")), ("read_only", j_bool(true)), ("independent", j_bool(true)),
+    ])) }
+}
+
+test "only explicitly independent read-only agent batches are parallel" {
+    let a = parallel_test_call(0)
+    let b = parallel_test_call(1)
+    assert independent_agent_batch([a.clone(), b.clone()], "local")
+    assert !independent_agent_batch([a.clone()], "local")
+    assert !independent_agent_batch([a.clone(), b.clone()], "clinepass")
+    assert !independent_agent_batch([a.clone(), b.clone()], "codex")
+    for args in [r#"{"prompt":"x","read_only":true}"#, r#"{"prompt":"x","independent":true}"#,
+        r#"{"prompt":"x","read_only":false,"independent":true}"#,
+        r#"{"prompt":" ","read_only":true,"independent":true}"#,
+        r#"{"prompt":"x","read_only":true,"independent":"yes"}"#, "{"] {
+        assert !independent_agent_batch([a.clone(), Call { name: "agent", args: args.clone() }], "local")
+    }
+    assert !independent_agent_batch([a.clone(), Call { name: "write", args: "{}" }], "local")
+}
+
+priv struct ParallelAgentProbe {
+    active: u64 = 0
+    peak: u64 = 0
+    started: u64 = 0
+    finished: Vec<str> = []
+}
+
+priv shareable service ParallelAgentObserve {
+    fn begin();
+    fn finish(child: str);
+    fn state() -> ParallelAgentProbe;
+    fn wait_started() -> bool;
+    fn wait_overlap() -> bool;
+    fn wait_finished() -> bool;
+}
+
+priv layer ParallelAgentObserveMem: ParallelAgentObserve {
+    let probe: std.sync.Mutex<ParallelAgentProbe> = std.sync.Mutex.new(ParallelAgentProbe {})
+    let started: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    let overlap: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move overlap)
+    let finished: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move started)
+    defer std.sync.WaitFlag.close(move finished)
+    fn begin() {
+        let active = std.sync.Mutex.with(probe, |mut p: ParallelAgentProbe| -> u64 {
+            p.active += 1
+            p.started += 1
+            p.peak = std.num.max(p.peak, p.active)
+            p.active
+        })
+        started.notify_all()
+        if active > 1 { overlap.notify_all() }
+    }
+    fn finish(child: str) {
+        std.sync.Mutex.with(probe, |mut p: ParallelAgentProbe| {
+            p.active -= 1
+            p.finished.push(child.clone())
+        })
+        finished.notify_all()
+    }
+    fn wait_started() -> bool { started.wait_timeout(2_000_000_000u64) }
+    fn wait_overlap() -> bool { overlap.wait_timeout(2_000_000_000u64) }
+    fn wait_finished() -> bool { finished.wait_timeout(2_000_000_000u64) }
+    fn state() -> ParallelAgentProbe {
+        std.sync.Mutex.with(probe, |mut p: ParallelAgentProbe| -> ParallelAgentProbe { p.clone() })
+    }
+}
+
+priv layer ParallelAgentClient(wait_cancel: bool): http.Client needs { http.Client, ParallelAgentObserve, std.sys.Clock } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let body = agent_t_req_body(req)
+        let child = for i in 0..8 {
+            let name = "child-$i"
+            if body.contains(name) { break name }
+        } else { "unexpected" }
+        ParallelAgentObserve.begin()
+        defer ParallelAgentObserve.finish(child)
+        if wait_cancel {
+            let end = std.sys.Clock.now() + 2_000_000_000u64
+            while std.sys.Clock.now() < end && !std.tasks.scope_cancelled() {
+                std.sys.Clock.sleep(std.time.nanos(1_000_000))
+            }
+        } else {
+            assert ParallelAgentObserve.wait_overlap()
+            if child == "child-0" { assert ParallelAgentObserve.wait_finished() }
+        }
+        let routed = http.ClientRequest { url: "http://local.test/$child", ..req.clone() }
+        http.Client.open(routed)?
+    }
+    ..
+}
+
+priv fn parallel_test_stub() -> http.ClientStubConfig {
+    let routes: Vec<http.StubRoute> = []
+    for i in 0..8 {
+        routes.push(http.StubRoute {
+            matcher: .Exact { path: "/child-$i" },
+            reply: agent_t_text_reply("answer-$i", i.to_i64() + 1, 1),
+        })
+    }
+    http.ClientStubConfig { routes }
+}
+
+test "independent agents overlap within the limit and return in call order" {
+    provide {
+        std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
+        std.sys.Process.Test, std.tasks.PoolTasks,
+        http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(false),
+    } {
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+        let calls: Vec<Call> = []
+        for i in 0..8 { calls.push(parallel_test_call(i)) }
+        let out = run_independent_agents(app, calls, .None)
+        let p = ParallelAgentObserve.state()
+        assert p.peak > 1 && p.peak <= INDEPENDENT_AGENT_LIMIT
+        assert p.active == 0 && p.started == calls.len()
+        assert p.finished[0] != "child-0"
+        assert out.len() == calls.len()
+        for i in 0..out.len() {
+            assert out[i].text == "answer-$i"
+            assert out[i].usage.input == i.to_i64() + 1
+        }
+        assert http.ClientStubCtrl.open_body_count() == 0
+    }
+}
+
+test "cancelling independent agents joins active requests and skips queued ones" {
+    provide {
+        std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
+        std.sys.Process.Test, std.tasks.PoolTasks,
+        http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(true),
+    } {
+        let app = AppState { cfg: Config { base_url: "http://local.test", model: "m", key: "k" } }
+        let calls: Vec<Call> = []
+        for i in 0..8 { calls.push(parallel_test_call(i)) }
+        let source = std.tasks.CancelSource.new()
+        scope {
+            let cancel = fork {
+                assert ParallelAgentObserve.wait_started()
+                source.cancel()
+            }
+            let out = run_independent_agents(app, calls, .Some(source.token()))
+            cancel.join_ok()
+            let p = ParallelAgentObserve.state()
+            assert p.started > 0 && p.started <= INDEPENDENT_AGENT_LIMIT
+            assert p.active == 0 && p.finished.len() == p.started
+            assert out.len() == calls.len()
+            for r in out { assert r.text == "[interrupted by the user]" }
+            assert http.ClientStubCtrl.open_body_count() == 0
+        }
+        source.close()
+    }
+}

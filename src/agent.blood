@@ -627,6 +627,7 @@ priv fn run_subagent_core(
     prompt: str,
     read_only: bool,
     mut tot: Usage,
+    parallel: bool = false,
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -651,6 +652,7 @@ priv fn run_subagent_core(
     let max_steps = if limit > 30u64 { 30u64 } else { limit }
     let sys = system_prompt(mut app)
     for _step in 0..max_steps {
+        if parallel && std.tasks.scope_cancelled() { fail MiniError.Cancelled }
         let outcome: Result<StreamResult, MiniError> = loop (refreshed: bool = false) {
             let auth_res: Result<(Config, str), MiniError> = try {
                 Result.Ok(agent_auth_cfg(app.cfg, refreshed)?)
@@ -662,15 +664,14 @@ priv fn run_subagent_core(
                 .Err(e) => break Result.Err(e),
             }
             let stream_res: Result<StreamResult, MiniError> = try {
-                Result.Ok(stream_chat_with_tools(
-                    cfg,
-                    account_id,
-                    sys,
-                    history,
-                    sub_tools,
-                    |_s: str| { let _ = _s },
-                    |_s: str| { let _ = _s },
-                )?)
+                let response = if parallel {
+                    stream_chat_cancelable(cfg, account_id, sys, history, sub_tools, |_| {}, |_| {}, || -> bool {
+                        std.tasks.scope_cancelled()
+                    })?
+                } else {
+                    stream_chat_with_tools(cfg, account_id, sys, history, sub_tools, |_| {}, |_| {})?
+                }
+                Result.Ok(move response)
             } catch {
                 e => Result.Err(e)
             }
@@ -699,8 +700,9 @@ priv fn run_subagent_core(
         }
         let results: Vec<str> = []
         for i in 0..calls.len() {
+            if parallel && std.tasks.scope_cancelled() { fail MiniError.Cancelled }
             if agent_name_allowed(allowed, calls[i].name) {
-                results.push(run_call(mut app, mut mcp, calls[i], false))
+                results.push(run_call(mut app, mut mcp, calls[i], false, !parallel))
             } else {
                 results.push("error: tool ${calls[i].name} is not available in this subagent")
             }
@@ -775,6 +777,7 @@ pub fn run_call(
     mut mcp: McpManager,
     c: Call,
     allow_subagent: bool,
+    spill: bool = true,
 ) -> str needs {
     http.Client,
     std.sys.Env,
@@ -840,7 +843,7 @@ pub fn run_call(
     if res.is_empty() {
         return "(no output)"
     }
-    save_cut(res, 30000u64)
+    if spill { save_cut(res, 30000u64) } else { agent_clip(res, 30000u64) }
 }
 
 // ============================================================================
@@ -984,6 +987,7 @@ priv fn agent_run_body(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     cancelled: || -> bool,
+    cancel_token: Option<std.tasks.CancelToken>,
     mut tot: Usage,
     mut steps: u64,
     goal: str,
@@ -998,6 +1002,7 @@ priv fn agent_run_body(
     std.sys.Random,
     std.sys.Stdio,
     std.sys.Tty,
+    std.tasks.Tasks,
 } fails { MiniError } {
     let goal_mode = !goal.is_empty()
     let limit = if goal_mode { std.num.min(step_limit(), GOAL_MAX_STEPS) } else { step_limit() }
@@ -1115,7 +1120,22 @@ priv fn agent_run_body(
         for _i in 0..calls.len() {
             results.push("")
         }
-        if !app.ui.jsonl && read_only_batch(calls, tool_metas) {
+        if !goal_mode && independent_agent_batch(calls, app.cfg.provider) {
+            for c in calls { ui_call(mut app.ui, c) }
+            let outcomes = run_independent_agents(app, calls, cancel_token)
+            for i in 0..calls.len() {
+                app.stats.input += outcomes[i].usage.input
+                app.stats.output += outcomes[i].usage.output
+                app.stats.cached += outcomes[i].usage.cached
+                let text = outcomes[i].text
+                results[i] = if agent_cancelled(cancelled) && text != "[interrupted by the user]" {
+                    save_cut(interrupted(text), 30000u64)
+                } else {
+                    save_cut(text, 30000u64)
+                }
+                ui_result(mut app.ui, calls[i], results[i])
+            }
+        } else if !app.ui.jsonl && read_only_batch(calls, tool_metas) {
             for i in 0..calls.len() {
                 if agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"
@@ -1183,6 +1203,7 @@ priv fn agent_run_impl(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
     cancelled: || -> bool,
+    cancel_token: Option<std.tasks.CancelToken>,
     goal: str,
     take_followups: () -> Vec<str> from { take_followups },
     accept_followups: u64 -> () from { accept_followups },
@@ -1195,13 +1216,14 @@ priv fn agent_run_impl(
     std.sys.Random,
     std.sys.Stdio,
     std.sys.Tty,
+    std.tasks.Tasks,
 } fails { MiniError } {
     undo_begin_turn(mut app.undo)
     let started = std.sys.Clock.now()
     let tot = Usage {}
     let steps = 0u64
     let outcome: Result<(), MiniError> = try {
-        agent_run_body(mut app, mut mcp, mut history, cancelled, mut tot, mut steps, goal, take_followups, accept_followups)?
+        agent_run_body(mut app, mut mcp, mut history, cancelled, cancel_token, mut tot, mut steps, goal, take_followups, accept_followups)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1232,8 +1254,9 @@ pub fn run_agent(
     std.sys.Random,
     std.sys.Stdio,
     std.sys.Tty,
+    std.tasks.Tasks,
 } fails { MiniError } {
-    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, "", { => Vec.new<str>() }, |_| {})?
+    agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, .None, "", { => Vec.new<str>() }, |_| {})?
 }
 
 // run_agent_with_cancel runs the agent loop and stops when cancel is cancelled.
@@ -1282,5 +1305,5 @@ priv fn agent_run_watched(
         } else {
             false
         }
-    }, goal, take_followups, accept_followups)?
+    }, cancel, goal, take_followups, accept_followups)?
 }

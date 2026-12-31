@@ -1,0 +1,81 @@
+namespace bmini
+
+priv const INDEPENDENT_AGENT_LIMIT: u64 = 3
+
+priv struct IndependentAgentResult {
+    priv text: str = "[interrupted by the user]"
+    priv usage: Usage = Usage {}
+}
+
+priv fn independent_agent_batch(calls: Vec<Call>, provider: str) -> bool {
+    if calls.len() < 2 || provider == "clinepass" || (prov_builtin(provider) ?? Provider {}).oauth {
+        return false
+    }
+    let agent = find_tool_def("agent", []) ?? ToolDef {}
+    for c in calls {
+        if c.name != "agent" { return false }
+        let args = std.json.Value.parse(c.args) ?? j_null()
+        if !args.is_object() || !check_args(agent, args).is_empty() || j_get_str(args, "prompt").trim().is_empty()
+            || !j_get_bool(args, "read_only") || !j_get_bool(args, "independent") {
+            return false
+        }
+    }
+    true
+}
+
+priv fn independent_agent(env: std.sys.EnvMap, app: AppState, c: Call) -> IndependentAgentResult needs {
+    http.Client, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random,
+} {
+    if std.tasks.scope_cancelled() { return IndependentAgentResult {} }
+    let args = std.json.Value.parse(c.args) ?? j_null()
+    let prompt = j_get_str(args, "prompt").trim()
+    let local = AppState {
+        cfg: app.cfg.clone(),
+        code_mode: app.code_mode,
+        active_skills: app.active_skills.clone(),
+        system_prompt_cache: app.system_prompt_cache.clone(),
+    }
+    let mgr = McpManager {}
+    defer mcp_close_all(move mgr)
+    let usage = Usage {}
+    let text = try {
+        provide { std.sys.Env.Fixed(env.clone()) } {
+            run_subagent_core(mut local, mut mgr, prompt, true, mut usage, true)?
+        }
+    } catch {
+        MiniError.Cancelled => "[interrupted by the user]",
+        e => "error: ${e.text()}",
+    }
+    IndependentAgentResult { text: if text.is_empty() { "(no output)" } else { text.clone() }, usage }
+}
+
+priv fn run_independent_agents(app: AppState, calls: Vec<Call>, cancel: Option<std.tasks.CancelToken>) -> Vec<IndependentAgentResult> needs {
+    http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks,
+} {
+    let env = std.sys.Env.snapshot()
+    let .Some(parent) = cancel else {
+        return std.tasks.for_n_bounded(calls.len(), INDEPENDENT_AGENT_LIMIT, |i: u64| -> IndependentAgentResult {
+            independent_agent(env, app, calls[i])
+        })
+    }
+    let out: Vec<IndependentAgentResult> = []
+    scope {
+        let token = std.tasks.scope_token()
+        if parent.is_cancelled() { token.cancel() }
+        let batch = fork {
+            std.tasks.for_n_bounded(calls.len(), INDEPENDENT_AGENT_LIMIT, |i: u64| -> IndependentAgentResult {
+                independent_agent(env, app, calls[i])
+            })
+        }
+        // Run the work before waiting so a scheduler that forks inline never
+        // blocks the batch behind a supervisor waiting for that same batch.
+        while !batch.is_finished() {
+            if parent.wait_timeout(10_000_000) {
+                token.cancel()
+                break
+            }
+        }
+        out = batch.join_ok()
+    }
+    out
+}
