@@ -57,6 +57,8 @@ pub struct EditorState {
     pub width: u64 = 80
     pub history: Vec<str> = []
     pub hidx: u64 = 0
+    priv draft: Vec<u32> = []
+    priv draft_pos: u64 = 0
     pub prev_row: u64 = 0
     pub menu_closed: bool = false
     pub from_hist: bool = false
@@ -1223,6 +1225,10 @@ pub fn read_line(
                             if moved {
                                 state.pos = p
                             } else if state.hidx > 0 {
+                                if state.hidx == state.history.len() {
+                                    state.draft = state.buf.clone()
+                                    state.draft_pos = state.pos
+                                }
                                 state.hidx -= 1
                                 state.buf = ed_runes(state.history[state.hidx])
                                 state.pos = state.buf.len()
@@ -1242,12 +1248,14 @@ pub fn read_line(
                             } else if state.hidx < state.history.len() {
                                 state.hidx += 1
                                 if state.hidx == state.history.len() {
-                                    state.buf.clear()
+                                    state.buf = std.mem.take(mut state.draft)
+                                    state.pos = state.draft_pos
+                                    state.from_hist = false
                                 } else {
                                     state.buf = ed_runes(state.history[state.hidx])
+                                    state.pos = state.buf.len()
+                                    state.from_hist = true
                                 }
-                                state.pos = state.buf.len()
-                                state.from_hist = true
                             }
                         }
                     } else if seq == "H" {

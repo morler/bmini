@@ -544,6 +544,17 @@ test "editor TestReadLineSlashMenuNil" {
     }
 }
 
+test "editor restores draft and caret after history" {
+    provide { std.sys.Host } {
+        let (single, _) = ed_test_read("\x1b[D\x1b[A\x1b[A\x1b[B\x1b[B!\r", "› ", "draft", ["older", "newer"], 80)
+        ed_test_expect_line(single, "draf!t")
+        let (multi, _) = ed_test_read("\x1b[A\x1b[A\x1b[B\r", "› ", "first\nsecond", ["old"], 80)
+        ed_test_expect_line(multi, "first\nsecond")
+        let (empty, _) = ed_test_read("\x1b[A\x1b[B!\r", "› ", "", ["old"], 80)
+        ed_test_expect_line(empty, "!")
+    }
+}
+
 test "editor TestReadLineHistoryWithSlashMenu" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let menu: Vec<EditorMenuItem> = [
