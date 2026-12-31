@@ -97,6 +97,37 @@ priv fn param(name: str, typ: str, desc: str, req: bool) -> ParamDef {
     }
 }
 
+// edit_tool_schema describes edit with both forms: a single old/new pair or an
+// edits array of {old, new, all} replacements, all located in the original file.
+// It is used as the raw schema so models see the array form; old/new/all stay
+// in params so the positional CLI mapping is unchanged.
+priv fn edit_tool_schema() -> std.json.Value {
+    let item_props: std.json.Value = j_obj([
+        ("old", j_obj([("type", j_str("string")), ("description", j_str("text to find"))])),
+        ("new", j_obj([("type", j_str("string")), ("description", j_str("replacement text"))])),
+        ("all", j_obj([("type", j_str("boolean")), ("description", j_str("replace every occurrence"))])),
+    ])
+    j_obj([
+        ("type", j_str("object")),
+        ("properties", j_obj([
+            ("path", j_obj([("type", j_str("string")), ("description", j_str("file to edit"))])),
+            ("old", j_obj([("type", j_str("string")), ("description", j_str("text to find"))])),
+            ("new", j_obj([("type", j_str("string")), ("description", j_str("replacement text"))])),
+            ("all", j_obj([("type", j_str("boolean")), ("description", j_str("replace every occurrence"))])),
+            ("edits", j_obj([
+                ("type", j_str("array")),
+                ("description", j_str("batch of replacements, each located in the original file")),
+                ("items", j_obj([
+                    ("type", j_str("object")),
+                    ("properties", item_props),
+                    ("required", j_list([j_str("old"), j_str("new")])),
+                ])),
+            ])),
+        ])),
+        ("required", j_list([j_str("path")])),
+    ])
+}
+
 pub fn builtin_tools() -> Vec<ToolDef> {
     let out: Vec<ToolDef> = []
     out.push(ToolDef {
@@ -129,14 +160,16 @@ pub fn builtin_tools() -> Vec<ToolDef> {
     })
     out.push(ToolDef {
         name: "edit",
-        desc: "Exact string replacement in a file",
+        desc: "Exact string replacement in a file, or an edits array for multiple replacements",
         params: [
             param("path", "string", "file to edit", true),
             param("old", "string", "text to find", true),
             param("new", "string", "replacement text", true),
             param("all", "boolean", "replace every occurrence", false),
+            param("edits", "array", "batch of {old, new, all} replacements located in the original file", false),
         ],
         read_only: false,
+        raw_schema: .Some(edit_tool_schema()),
     })
     out.push(ToolDef {
         name: "grep",
@@ -263,6 +296,9 @@ priv fn missing_param_msg(t: ToolDef, p: ParamDef) -> str {
 }
 
 pub fn check_args(t: ToolDef, args: std.json.Value) -> str {
+    if t.name == "edit" {
+        return check_edit_args(args)
+    }
     if t.raw_schema is .Some(_) {
         return ""
     }
@@ -310,6 +346,111 @@ pub fn check_args(t: ToolDef, args: std.json.Value) -> str {
                 return "parameter ${std.text.fmt_quoted(p.name)} of ${t.name} must be a boolean"
             }
         }
+    }
+    ""
+}
+
+const EDIT_PARAMS: str = "path, old, new, [all], [edits]"
+
+// check_edit_args validates the edit tool's two forms. old/new/all and the
+// edits array are mutually exclusive; edits entries require old and new, and
+// an edits entry's all must be a boolean. A present but empty edits array is
+// rejected here so the model gets a clear message instead of a no-op edit.
+priv fn check_edit_args(args: std.json.Value) -> str {
+    if args is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let key: view str = keys[i]
+            if key != "path" && key != "old" && key != "new" && key != "all" && key != "edits" {
+                return "unknown parameter ${std.text.fmt_quoted(key.to_owned())} for edit; parameters are: ${EDIT_PARAMS}"
+            }
+        }
+    }
+    let path_v = args.get_view("path")
+    if path_v is .Some(v) && !v.is_str() {
+        return "parameter \"path\" of edit must be a string"
+    }
+    if j_get_str(args, "path").is_empty() {
+        return "missing required parameter \"path\" for edit; parameters are: ${EDIT_PARAMS}"
+    }
+    let has_edits = args.get_view("edits").is_some()
+    let has_old = args.get_view("old").is_some()
+    let has_new = args.get_view("new").is_some()
+    let has_all = args.get_view("all").is_some()
+    if has_edits && (has_old || has_new || has_all) {
+        return "parameter \"edits\" of edit cannot be combined with \"old\", \"new\" or \"all\"; use one form"
+    }
+    if has_edits {
+        let edits: view std.json.Value = match args.get_view("edits") {
+            .Some(v) => v,
+            .None => return "",
+        }
+        if !edits.is_array() {
+            return "parameter \"edits\" of edit must be an array"
+        }
+        if edits.len() == 0u64 {
+            return "parameter \"edits\" of edit must not be empty"
+        }
+        for i in 0..edits.len() {
+            let item: view std.json.Value = match edits.at_view(i) {
+                .Some(v) => v,
+                .None => return "parameter \"edits\" of edit must be an array of objects",
+            }
+            if !item.is_object() {
+                return "parameter \"edits\" of edit must be an array of objects"
+            }
+            let old_bad = match item.get_view("old") {
+                .None => true,
+                .Some(v) => !v.is_str() || (v.as_str() ?? "").is_empty(),
+            }
+            if old_bad {
+                return "parameter \"edits\" of edit: edits[${i}] is missing required \"old\""
+            }
+            let new_bad = match item.get_view("new") {
+                .None => true,
+                .Some(v) => !v.is_str(),
+            }
+            if new_bad {
+                return "parameter \"edits\" of edit: edits[${i}] is missing required \"new\""
+            }
+            let all_bad = match item.get_view("all") {
+                .None => false,
+                .Some(v) => !v.is_bool(),
+            }
+            if all_bad {
+                return "parameter \"edits\" of edit: edits[${i}].all must be a boolean"
+            }
+        }
+        return ""
+    }
+    if !has_old {
+        return "missing required parameter \"old\" for edit; parameters are: ${EDIT_PARAMS}"
+    }
+    if !has_new {
+        return "missing required parameter \"new\" for edit; parameters are: ${EDIT_PARAMS}"
+    }
+    let old_v: view std.json.Value = match args.get_view("old") {
+        .Some(v) => v,
+        .None => return "",
+    }
+    if !old_v.is_str() {
+        return "parameter \"old\" of edit must be a string"
+    }
+    if (old_v.as_str() ?? "").is_empty() {
+        return "missing required parameter \"old\" for edit; parameters are: ${EDIT_PARAMS}"
+    }
+    let new_v: view std.json.Value = match args.get_view("new") {
+        .Some(v) => v,
+        .None => return "",
+    }
+    if !new_v.is_str() {
+        return "parameter \"new\" of edit must be a string"
+    }
+    let all_bad = match args.get_view("all") {
+        .None => false,
+        .Some(v) => !v.is_bool(),
+    }
+    if has_all && all_bad {
+        return "parameter \"all\" of edit must be a boolean"
     }
     ""
 }
@@ -500,13 +641,14 @@ priv fn edit_replace_content(
     all: bool,
     path: str = "",
 ) -> str fails { MiniError } {
-    let res = edit_apply(path, content, EditReplacement { old_text: old_text.clone(), new_text: new_text.clone() }, all)?
+    let res = edit_apply(path, content, EditReplacement { old_text: old_text.clone(), new_text: new_text.clone(), all }, all)?
     res.0
 }
 
 priv struct EditReplacement {
     old_text: str,
     new_text: str,
+    all: bool,
 }
 
 priv fn edit_apply(path: str, content: str, replacement: EditReplacement, all: bool) -> (str, str) fails { MiniError } {
@@ -577,6 +719,186 @@ priv fn edit_apply(path: str, content: str, replacement: EditReplacement, all: b
         fail err_msg("old text not found in ${path}. Closest match at line ${i + 1u64}:\n${numbered_context(split_lines(content), i)}")
     }
     fail err_msg("old text not found in ${path}. Read the file again: it may have changed.")
+}
+
+@derive(Copy)
+priv struct EditSpan {
+    start: u64,
+    end: u64,
+    tolerant: bool = false,
+}
+
+// locate_edit finds every occurrence of old_text in content. Exact matches
+// come first; only when there are none does the tolerant line-based matching
+// used by edit_apply run. A single entry without all must be unique; all
+// expands to every occurrence. Ambiguity, absence and empty old text are
+// errors, matching the single-edit messages.
+priv fn locate_edit(path: str, content: str, old_text: str, all: bool) -> Vec<EditSpan> fails { MiniError } {
+    if old_text.is_empty() {
+        fail err_msg("old text is empty")
+    }
+    let starts: Vec<u64> = []
+    let mut_off: u64 = 0u64
+    while mut_off <= content.len() {
+        let idx: Option<u64> = try {
+            Option.Some(std.text.find_from(content, old_text, mut_off)?)
+        } catch {
+            NotFound { .. } => Option.None,
+        }
+        if idx is .None {
+            break
+        }
+        let start = idx ?? 0u64
+        starts.push(start)
+        // Advance by one character so overlapping candidates are detected too.
+        mut_off = start + 1u64
+        while mut_off < content.len() && !std.text.is_char_boundary(content, mut_off) {
+            mut_off += 1u64
+        }
+    }
+    if starts.len() > 1u64 && !all {
+        let nums: Vec<str> = []
+        for start in starts { nums.push("${line_of(content, start)}") }
+        fail err_msg("old text matches ${starts.len()} times in ${path} (lines ${std.text.join(nums, ", ")}); add more context or set all")
+    }
+    if !starts.is_empty() {
+        let out: Vec<EditSpan> = []
+        for s in starts {
+            out.push(EditSpan { start: s, end: s + old_text.len() })
+        }
+        return out
+    }
+    let lines = std.text.split(content, "\n")
+    let old_lines = split_lines(old_text)
+    let hits = match_lines(lines, old_lines)
+    if hits.len() == 1u64 || (hits.len() > 1u64 && all) {
+        let offsets: Vec<u64> = [0u64]
+        for i in 0..lines.len() {
+            offsets.push(offsets[i] + lines[i].len() + 1u64)
+        }
+        let out: Vec<EditSpan> = []
+        for i in hits {
+            // Include the separating newline so deleting a whole line doesn't
+            // leave a blank line in its place.
+            let end = std.num.min(offsets[i + old_lines.len()], content.len())
+            out.push(EditSpan { start: offsets[i], end, tolerant: true })
+        }
+        return out
+    }
+    if hits.len() > 1u64 {
+        let nums: Vec<str> = []
+        for hi in 0..hits.len() {
+            nums.push("${hits[hi] + 1u64}")
+        }
+        fail err_msg("old text matches ${hits.len()} times in ${path} (lines ${std.text.join(nums, ", ")}); add more context or set all")
+    }
+    if closest_line(lines, old_lines) is .Some(i) {
+        fail err_msg("old text not found in ${path}. Closest match at line ${i + 1u64}:\n${numbered_context(split_lines(content), i)}")
+    }
+    fail err_msg("old text not found in ${path}. Read the file again: it may have changed.")
+}
+
+priv fn parse_edit_replacements(args: std.json.Value) -> Vec<EditReplacement> fails { MiniError } {
+    let edits: view std.json.Value = match args.get_view("edits") {
+        .Some(v) => v,
+        .None => fail err_msg("parameter \"edits\" of edit must be an array"),
+    }
+    if !edits.is_array() {
+        fail err_msg("parameter \"edits\" of edit must be an array")
+    }
+    if edits.len() == 0u64 {
+        fail err_msg("parameter \"edits\" of edit must not be empty")
+    }
+    let out: Vec<EditReplacement> = []
+    for i in 0..edits.len() {
+        let item: view std.json.Value = match edits.at_view(i) {
+            .Some(v) => v,
+            .None => fail err_msg("parameter \"edits\" of edit must be an array of objects"),
+        }
+        if !item.is_object() {
+            fail err_msg("parameter \"edits\" of edit must be an array of objects")
+        }
+        let old_v = item.get_view("old")
+        let old_text = match old_v {
+            .None => fail err_msg("parameter \"edits\" of edit: edits[${i}] is missing required \"old\""),
+            .Some(v) => {
+                if !v.is_str() {
+                    fail err_msg("parameter \"edits\" of edit: edits[${i}] is missing required \"old\"")
+                }
+                v.as_str() ?? ""
+            }
+        }
+        let new_v = item.get_view("new")
+        let new_text = match new_v {
+            .None => fail err_msg("parameter \"edits\" of edit: edits[${i}] is missing required \"new\""),
+            .Some(v) => {
+                if !v.is_str() {
+                    fail err_msg("parameter \"edits\" of edit: edits[${i}] is missing required \"new\"")
+                }
+                v.as_str() ?? ""
+            }
+        }
+        if old_text.is_empty() {
+            fail err_msg("parameter \"edits\" of edit: edits[${i}] has an empty \"old\"")
+        }
+        let item_all = j_get_bool(item.to_owned(), "all")
+        out.push(EditReplacement {
+            old_text: old_text,
+            new_text: new_text,
+            all: item_all,
+        })
+    }
+    out
+}
+
+priv fn edit_batch_apply(
+    path: str,
+    content: str,
+    replacements: Vec<EditReplacement>,
+) -> (str, str) fails { MiniError } {
+    let spans: Vec<(EditSpan, u64)> = []
+    for ri in 0..replacements.len() {
+        let got = locate_edit(path, content, replacements[ri].old_text, replacements[ri].all)?
+        for span in got { spans.push((span, ri)) }
+    }
+    spans.sort_by { a, b => a.0.start.cmp(b.0.start) }
+    for i in 1..spans.len() {
+        if spans[i].0.start < spans[i - 1].0.end || spans[i].0.start == spans[i - 1].0.start {
+            fail err_msg("edits overlap in ${path}: edits[${spans[i - 1].1}] and edits[${spans[i].1}] match overlapping text")
+        }
+    }
+    let out = ""
+    let cursor: u64 = 0
+    for p in spans {
+        let (span, owner) = p
+        let replacement = replacements[owner].new_text
+        let left: view str = content[cursor..span.start]
+        out.push(left)
+        if span.tolerant {
+            if !replacement.is_empty() {
+                let lines = split_lines(replacement)
+                let newline = span.end > span.start && content.byte(span.end - 1) == '\n'
+                let last = if newline { span.end - 1 } else { span.end }
+                if last > span.start && content.byte(last - 1) == '\r' {
+                    out.push(std.text.join(crlf_lines(lines), "\n"))
+                } else {
+                    out.push(std.text.join(lines, "\n"))
+                }
+                if newline { out.push("\n") }
+            }
+        } else {
+            out.push(replacement)
+        }
+        cursor = span.end
+    }
+    let tail: view str = content[cursor..content.len()]
+    out.push(tail)
+    let msg = if spans.len() == 1u64 {
+        edited_msg(path, line_of(content, spans[0].0.start), replacements[spans[0].1].new_text)
+    } else {
+        "edited ${path}: ${spans.len()} replacements"
+    }
+    (out, msg)
 }
 
 // ============================================================================
@@ -1397,18 +1719,33 @@ priv fn tool_edit_impl(
     mut undo: UndoState,
     use_undo: bool,
 ) -> str needs { std.sys.Fs } fails { MiniError } {
-    let path = j_get_str(args, "path")
-    let old_text = j_get_str(args, "old")
-    let new_text = j_get_str(args, "new")
-    let all = j_get_bool(args, "all")
-    if old_text.is_empty() {
-        fail err_msg("old text is empty")
+    // check_args is skipped for raw-schema tools by the model dispatcher, so
+    // validate here too: this keeps the edits form safe when the model calls
+    // edit directly, while the single form keeps its legacy "old text is
+    // empty" message below.
+    let msg = check_edit_args(args)
+    if !msg.is_empty() {
+        if msg.contains("missing required parameter \"old\"") {
+            fail err_msg("old text is empty")
+        }
+        fail err_msg(msg)
     }
+    let path = j_get_str(args, "path")
     let data = try { std.sys.Fs.read(path)? } catch {
         std.sys.IoError { kind, path: epath } => fail read_error(path, kind, epath),
     }
     let content = std.text.from_utf8_lossy(data.view_of())
-    let res = edit_apply(path, content, EditReplacement { old_text, new_text }, all)?
+    let res: (str, str) = if args.get_view("edits").is_some() {
+        edit_batch_apply(path, content, parse_edit_replacements(args))?
+    } else {
+        let old_text = j_get_str(args, "old")
+        let new_text = j_get_str(args, "new")
+        let all = j_get_bool(args, "all")
+        if old_text.is_empty() {
+            fail err_msg("old text is empty")
+        }
+        edit_apply(path, content, EditReplacement { old_text, new_text, all }, all)?
+    }
     if use_undo {
         record_undo_file(mut undo, path)
     }

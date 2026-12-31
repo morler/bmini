@@ -308,6 +308,229 @@ test "TestEditTolerantAmbiguous" {
     }
 }
 
+
+test "TestEditBatch" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-edit-batch")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+
+        let p = td.join("f.txt")?
+        std.sys.Fs.write(p, std.bytes.of_str("alpha\nbravo\ncharlie\ndelta\n"))?
+        let edits = j_list([
+            j_obj([("old", j_str("bravo")), ("new", j_str("BRAVO"))]),
+            j_obj([("old", j_str("charlie")), ("new", j_str("CHARLIE"))]),
+        ])
+        assert tool_edit(j_obj([("path", j_str(p)), ("edits", edits)]))? == "edited ${p}: 2 replacements"
+        assert std.sys.Fs.read_text(p)? == "alpha\nBRAVO\nCHARLIE\ndelta\n"
+
+        // Order in the array does not matter: both are located in the original file.
+        let p2 = td.join("g.txt")?
+        std.sys.Fs.write(p2, std.bytes.of_str("one two three"))?
+        let edits2 = j_list([
+            j_obj([("old", j_str("three")), ("new", j_str("3"))]),
+            j_obj([("old", j_str("one")), ("new", j_str("1"))]),
+        ])
+        assert tool_edit(j_obj([("path", j_str(p2)), ("edits", edits2)]))? == "edited ${p2}: 2 replacements"
+        assert std.sys.Fs.read_text(p2)? == "1 two 3"
+
+        // An entry with all expands to every occurrence of its old text.
+        let p3 = td.join("h.txt")?
+        std.sys.Fs.write(p3, std.bytes.of_str("a x a x a"))?
+        let edits3 = j_list([
+            j_obj([("old", j_str("a")), ("new", j_str("A")), ("all", j_bool(true))]),
+            j_obj([("old", j_str("x")), ("new", j_str("X"))]),
+        ])
+        let err3 = call_edit_err(j_obj([("path", j_str(p3)), ("edits", edits3)]))
+        assert err3.contains("matches 2 times")
+        assert std.sys.Fs.read_text(p3)? == "a x a x a"
+        let edits3b = j_list([
+            j_obj([("old", j_str("a")), ("new", j_str("A")), ("all", j_bool(true))]),
+            j_obj([("old", j_str("x")), ("new", j_str("X")), ("all", j_bool(true))]),
+        ])
+        assert tool_edit(j_obj([("path", j_str(p3)), ("edits", edits3b)]))? == "edited ${p3}: 5 replacements"
+        assert std.sys.Fs.read_text(p3)? == "A X A X A"
+
+        // Tolerant multi-line matches keep CRLF, like the single form.
+        let p4 = td.join("i.ini")?
+        std.sys.Fs.write(p4, std.bytes.of_str("a = 1   \r\nb = 2\r\nc = 3\r\n"))?
+        let edits4 = j_list([
+            j_obj([("old", j_str("a = 1\nb = 2")), ("new", j_str("a = 1\nb = 20"))]),
+        ])
+        assert tool_edit(j_obj([("path", j_str(p4)), ("edits", edits4)]))? == "edited ${p4}: lines 1-2"
+        assert std.sys.Fs.read_text(p4)? == "a = 1\r\nb = 20\r\nc = 3\r\n"
+
+        // A tolerant deletion removes the whole line, including its separator.
+        let p5 = td.join("remove.ini")?
+        std.sys.Fs.write(p5, std.bytes.of_str("keep\r\nremove   \r\nend"))?
+        let edits5 = j_list([j_obj([("old", j_str("remove\n")), ("new", j_str(""))])])
+        let _ = tool_edit(j_obj([("path", j_str(p5)), ("edits", edits5)]))?
+        assert std.sys.Fs.read_text(p5)? == "keep\r\nend"
+    }
+}
+
+test "TestEditBatchAtomicFailure" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-edit-atomic")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+
+        // A missing match anywhere fails the whole batch without writing.
+        let p = td.join("f.txt")?
+        std.sys.Fs.write(p, std.bytes.of_str("alpha\nbravo\n"))?
+        let edits = j_list([
+            j_obj([("old", j_str("alpha")), ("new", j_str("ALPHA"))]),
+            j_obj([("old", j_str("nope")), ("new", j_str("x"))]),
+        ])
+        let msg = call_edit_err(j_obj([("path", j_str(p)), ("edits", edits)]))
+        assert msg.contains("not found")
+        assert std.sys.Fs.read_text(p)? == "alpha\nbravo\n"
+
+        // Ambiguous match without all fails the whole batch.
+        let p2 = td.join("g.txt")?
+        std.sys.Fs.write(p2, std.bytes.of_str("a\na\n"))?
+        let edits2 = j_list([
+            j_obj([("old", j_str("a")), ("new", j_str("b"))]),
+            j_obj([("old", j_str("a")), ("new", j_str("c"))]),
+        ])
+        let msg2 = call_edit_err(j_obj([("path", j_str(p2)), ("edits", edits2)]))
+        assert msg2.contains("matches 2 times")
+        assert std.sys.Fs.read_text(p2)? == "a\na\n"
+
+        // Overlapping matches fail the whole batch.
+        let p3 = td.join("h.txt")?
+        std.sys.Fs.write(p3, std.bytes.of_str("abc\ndef\n"))?
+        let edits3 = j_list([
+            j_obj([("old", j_str("abc")), ("new", j_str("A"))]),
+            j_obj([("old", j_str("bc")), ("new", j_str("B"))]),
+        ])
+        let msg3 = call_edit_err(j_obj([("path", j_str(p3)), ("edits", edits3)]))
+        assert msg3.contains("overlap")
+        assert std.sys.Fs.read_text(p3)? == "abc\ndef\n"
+
+        // Two entries matching the same text overlap too.
+        let p4 = td.join("i.txt")?
+        std.sys.Fs.write(p4, std.bytes.of_str("same\n"))?
+        let edits4 = j_list([
+            j_obj([("old", j_str("same")), ("new", j_str("one"))]),
+            j_obj([("old", j_str("same")), ("new", j_str("two"))]),
+        ])
+        let msg4 = call_edit_err(j_obj([("path", j_str(p4)), ("edits", edits4)]))
+        assert msg4.contains("overlap")
+        assert std.sys.Fs.read_text(p4)? == "same\n"
+
+        // Exact matches may overlap even for a single entry with all.
+        let p5 = td.join("overlap.txt")?
+        std.sys.Fs.write(p5, std.bytes.of_str("哈哈哈"))?
+        let match_once = j_obj([("old", j_str("哈哈")), ("new", j_str("x"))])
+        let match_all = j_obj([("old", j_str("哈哈")), ("new", j_str("x")), ("all", j_bool(true))])
+        assert call_edit_err(j_obj([("path", j_str(p5)), ("edits", j_list([match_once]))])).contains("matches 2 times")
+        assert call_edit_err(j_obj([("path", j_str(p5)), ("edits", j_list([match_all]))])).contains("overlap")
+        assert std.sys.Fs.read_text(p5)? == "哈哈哈"
+    }
+}
+
+test "TestEditBatchUndoOnce" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("mini-edit-undo-batch")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let p = td.join("f.txt")?
+        std.sys.Fs.write(p, std.bytes.of_str("one\ntwo\nthree\n"))?
+        let undo = UndoState { active: true }
+        let edits = j_list([
+            j_obj([("old", j_str("one")), ("new", j_str("1"))]),
+            j_obj([("old", j_str("three")), ("new", j_str("3"))]),
+        ])
+        assert tool_edit_undo(j_obj([("path", j_str(p)), ("edits", edits)]), mut undo)? == "edited ${p}: 2 replacements"
+        assert undo.current.snaps.len() == 1u64
+        assert std.sys.Fs.read_text(p)? == "1\ntwo\n3\n"
+        // A failed batch records no snapshot.
+        let bad = j_list([
+            j_obj([("old", j_str("two")), ("new", j_str("2"))]),
+            j_obj([("old", j_str("missing")), ("new", j_str("x"))]),
+        ])
+        let err = try {
+            let _ = tool_edit_undo(j_obj([("path", j_str(p)), ("edits", bad)]), mut undo)?
+            ""
+        } catch {
+            MiniError.Message { msg } => msg,
+            MiniError.NoKey { msg } => msg,
+            MiniError.Cancelled => "cancelled",
+            MiniError.Exit { code } => "exit ${code}",
+        }
+        assert err.contains("not found")
+        assert undo.current.snaps.len() == 1u64
+        assert std.sys.Fs.read_text(p)? == "1\ntwo\n3\n"
+    }
+}
+
+test "TestCheckEditArgsBatch" {
+    let edit = tool_or_fail("edit")?
+    let good = j_list([
+        j_obj([("old", j_str("a")), ("new", j_str("b"))]),
+        j_obj([("old", j_str("c")), ("new", j_str("d")), ("all", j_bool(true))]),
+    ])
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", good.clone())])) == ""
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", j_list([]))])).contains("must not be empty")
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", j_str("no"))])).contains("must be an array")
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", good), ("old", j_str("a"))])).contains("cannot be combined")
+    let missing_new = j_list([j_obj([("old", j_str("a"))])])
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", missing_new)])) == "parameter \"edits\" of edit: edits[0] is missing required \"new\""
+    let bad_all = j_list([j_obj([("old", j_str("a")), ("new", j_str("b")), ("all", j_str("yes"))])])
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", bad_all)])) == "parameter \"edits\" of edit: edits[0].all must be a boolean"
+    let empty_old = j_list([j_obj([("old", j_str("")), ("new", j_str("b"))])])
+    assert check_args(edit, j_obj([("path", j_str("p")), ("edits", empty_old)])) == "parameter \"edits\" of edit: edits[0] is missing required \"old\""
+    // The single form still validates as before.
+    assert check_args(edit, j_obj([("path", j_str("p")), ("old", j_str("o")), ("new", j_str(""))])) == ""
+    assert check_args(edit, j_obj([("path", j_str("p")), ("old", j_str("o")), ("new", j_str("n")), ("typo", j_int(1))])).contains("unknown parameter")
+    let missing = check_args(edit, j_obj([("path", j_str("p")), ("old", j_str("o"))]))
+    assert missing.contains("missing required parameter \"new\"")
+}
+
+test "TestEditSchemaExposesEdits" {
+    let edit = tool_or_fail("edit")?
+    let schema = tool_params_schema(edit)
+    assert j_get_str(schema, "type") == "object"
+    let props = match schema.get_view("properties") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("schema has no properties"),
+    }
+    let edits_prop = match props.get_view("edits") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("schema has no edits property"),
+    }
+    assert j_get_str(edits_prop, "type") == "array"
+    let items = match edits_prop.get_view("items") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("edits has no items schema"),
+    }
+    assert j_get_str(items, "type") == "object"
+    let item_props = match items.get_view("properties") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("items has no properties"),
+    }
+    assert j_get_str(match item_props.get_view("old") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("items has no old property"),
+    }, "type") == "string"
+    assert j_get_str(match item_props.get_view("new") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("items has no new property"),
+    }, "type") == "string"
+    assert j_get_str(match item_props.get_view("all") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("items has no all property"),
+    }, "type") == "boolean"
+    let required = match items.get_view("required") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("items has no required"),
+    }
+    assert required.is_array() && required.len() == 2u64
+    // The legacy single form stays in the schema.
+    assert j_get_str(match props.get_view("old") {
+        .Some(v) => v.to_owned(),
+        .None => fail err_msg("schema has no old property"),
+    }, "type") == "string"
+}
+
 test "TestEditReplaceContent" {
     let out = edit_replace_content("foo  \nbar\t\n", "foo\nbar", "x", false, "p")?
     assert out == "x\n"
