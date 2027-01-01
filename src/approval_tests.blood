@@ -108,22 +108,22 @@ test "confirmation gates writes, scripts and subagent tools before execution" {
         let args = r#"{"path":"/work/target","content":"new"}"#
         let write = Call { name: "write", args: args.clone() }
         let n = 0u64
-        let denied = run_call(mut app, mut mgr, write, true, true, |c: Call| {
+        let denied = run_call(mut app, mut mgr, write, CallFlags { allow_subagent: true, spill: true }, |c: Call| {
             assert c.args == args
             n += 1
             .Deny
         })
         assert n == 1 && denied.contains("not approved")
         assert std.sys.Fs.read_text("/work/target")? == "original"
-        let allowed = run_call(mut app, mut mgr, write, true, true, |_| { .Allow })
+        let allowed = run_call(mut app, mut mgr, write, CallFlags { allow_subagent: true, spill: true }, |_| { .Allow })
         assert allowed.starts_with("wrote") && std.sys.Fs.read_text("/work/target")? == "new"
-        let result = run_call(mut app, mut mgr, Call { name: "code", args: r#"{"script":"exit 1"}"# }, true, true, |_| { .Deny })
+        let result = run_call(mut app, mut mgr, Call { name: "code", args: r#"{"script":"exit 1"}"# }, CallFlags { allow_subagent: true, spill: true }, |_| { .Deny })
         assert result.contains("not approved")
         let mcp = McpToolMeta { full_name: "mcp_test_write" }
         app.mcp_tools = [mcp]
-        let remote = run_call(mut app, mut mgr, Call { name: "mcp_test_write", args: "{}" }, true, true, |_| { .Deny })
+        let remote = run_call(mut app, mut mgr, Call { name: "mcp_test_write", args: "{}" }, CallFlags { allow_subagent: true, spill: true }, |_| { .Deny })
         assert remote.contains("not approved")
-        let read = run_call(mut app, mut mgr, Call { name: "read", args: r#"{"path":"/work/target"}"# }, true, true, |_| {
+        let read = run_call(mut app, mut mgr, Call { name: "read", args: r#"{"path":"/work/target"}"# }, CallFlags { allow_subagent: true, spill: true }, |_| {
             n += 1
             .Deny
         })
@@ -132,10 +132,10 @@ test "confirmation gates writes, scripts and subagent tools before execution" {
         AgentTSeqCtl.push(agent_t_tool_reply("child-write", "write", r#"{"path":"/work/target","content":"not allowed"}"#, 1, 1))
         AgentTSeqCtl.push(agent_t_text_reply("child finished", 1, 1))
         let child = Call { name: "agent", args: r#"{"prompt":"change the file"}"# }
-        assert run_call(mut app, mut mgr, child, true, true, |_| { .Deny }).contains("not approved")
+        assert run_call(mut app, mut mgr, child, CallFlags { allow_subagent: true, spill: true }, |_| { .Deny }).contains("not approved")
         assert http.ClientStubCtrl.request_count() == 0
         let seen: Vec<str> = []
-        let child_result = run_call(mut app, mut mgr, child, true, true, |c: Call| {
+        let child_result = run_call(mut app, mut mgr, child, CallFlags { allow_subagent: true, spill: true }, |c: Call| {
             seen.push(c.name.clone())
             if c.name == "agent" { .Allow } else { .Deny }
         })

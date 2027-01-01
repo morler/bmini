@@ -56,10 +56,9 @@ priv fn ed_git_paths(raw: [u8]) -> Vec<str> {
         let from = at
         at = end + 1
         if from == end { continue }
-        let printable = true
-        for i in from..end {
-            if raw[i] < 32 || raw[i] == 127 { printable = false; break }
-        }
+        let printable = for i in from..end {
+            if raw[i] < 32 || raw[i] == 127 { break false }
+        } else { true }
         if !printable { continue }
         let path = try { std.bytes.to_str(raw[from..end])? } catch {
             std.Malformed { .. } => continue,

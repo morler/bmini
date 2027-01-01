@@ -464,7 +464,7 @@ priv fn pick_initial_filter(opts: PickOpts) -> str {
 /// Builds the initial state for `items` and `opts`, including its match list,
 /// selection, viewport and first paint position.
 pub fn pick_initial(items: Vec<PickItem>, opts: PickOpts) -> PickerState {
-    let filter = pick_initial_filter(opts.clone())
+    let filter = pick_initial_filter(opts)
     let matches = pick_filter(items, filter)
     let rows = if opts.max_rows < 1 { PICK_ROWS } else { opts.max_rows }
     let sel: i64 = 0
@@ -816,7 +816,7 @@ priv fn pick_one_bytes(input: str, items: Vec<PickItem>, opts: PickOpts) -> Pick
     let bytes: Vec<u8> = std.bytes.of_str(input)
     let title = opts.title.clone()
     let width = opts.width
-    let st = pick_initial(items, opts.clone())
+    let st = pick_initial(items, opts)
     let out = std.text.Builder.new()
     let rows: u64 = 0
     let first_lines = pick_frame(title, items, st, width)

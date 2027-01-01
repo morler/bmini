@@ -523,15 +523,15 @@ test "TestRunCall" {
     provide { std.sys.Host, http.Client.Stub(move stub_cfg) } {
         let app = AppState {}
         let mgr = McpManager {}
-        assert run_call(mut app, mut mgr, Call { name: "nope", args: "{}" }, true, true, |_| { ToolApproval.Deny }) == "error: unknown tool nope"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "not json" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "[]" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"cmd\":\"echo hi\"}" }, true, true, |_| { ToolApproval.Deny }).starts_with("error: unknown parameter \"cmd\"")
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"echo hi\"}" }, true, true, |_| { ToolApproval.Deny }) == "hi\n"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\"}" }, true, true, |_| { ToolApproval.Deny }) == "(no output)"
-        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\",\"timeout\":\"1\"}" }, true, true, |_| { ToolApproval.Deny }) == "(no output)"
-        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"recurse\"}" }, false, true, |_| { ToolApproval.Deny }) == "error: nested subagents are not allowed"
-        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"   \"}" }, true, true, |_| { ToolApproval.Deny }) == "error: prompt is required"
+        assert run_call(mut app, mut mgr, Call { name: "nope", args: "{}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }) == "error: unknown tool nope"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "not json" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "[]" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }).starts_with("error: arguments are not valid JSON: ")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"cmd\":\"echo hi\"}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }).starts_with("error: unknown parameter \"cmd\"")
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"echo hi\"}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }) == "hi\n"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\"}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }) == "(no output)"
+        assert run_call(mut app, mut mgr, Call { name: "bash", args: "{\"command\":\"true\",\"timeout\":\"1\"}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }) == "(no output)"
+        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"recurse\"}" }, CallFlags { allow_subagent: false, spill: true }, |_| { ToolApproval.Deny }) == "error: nested subagents are not allowed"
+        assert run_call(mut app, mut mgr, Call { name: "agent", args: "{\"prompt\":\"   \"}" }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny }) == "error: prompt is required"
         mcp_close_all(move mgr)
     }
 }
@@ -545,7 +545,7 @@ test "TestRunCallSavesCutOutput" {
         let full = tool_bash(args, 0i64)?
         assert full.len() > 30000u64
         let mgr = McpManager {}
-        let got = run_call(mut app, mut mgr, Call { name: "bash", args: j_encode(args) }, true, true, |_| { ToolApproval.Deny })
+        let got = run_call(mut app, mut mgr, Call { name: "bash", args: j_encode(args) }, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny })
         mcp_close_all(move mgr)
         let marker = "bytes cut; full output in "
         let i = got.find(marker)?
@@ -1645,7 +1645,7 @@ test "TestSubagentReadOnlyAndIsolation" {
         ])
         let call = Call { id: "a1", name: "agent", args: j_encode(args) }
         let mgr2 = McpManager {}
-        let got = run_call(mut app, mut mgr2, call, true, true, |_| { ToolApproval.Deny })
+        let got = run_call(mut app, mut mgr2, call, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny })
         mcp_close_all(move mgr2)
         assert got == "via agent tool"
         assert http.ClientStubCtrl.request_count() == 4u64

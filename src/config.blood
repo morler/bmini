@@ -169,7 +169,7 @@ pub fn cfg_write_lines(lines: Vec<str>) -> () needs { std.sys.Env, std.sys.Fs, s
         cfg_write_data("")?
         return
     }
-    let joined = std.text.join(lines.clone(), "\n")
+    let joined = std.text.join(lines, "\n")
     cfg_write_data("${joined}\n")?
 }
 
@@ -711,7 +711,7 @@ pub fn load_config_into(mut cfg: Config, oauth_token: Option<AuthToken>) -> () n
         }
     }
     cfg.model = picked_model
-    cfg.key = provider_key_with(p.clone(), oauth_token)
+    cfg.key = provider_key_with(p, oauth_token)
     if p.needs_key && cfg.key == "" {
         fail prov_no_key_err(p)
     }
@@ -788,7 +788,7 @@ priv fn model_levels_with(cached_levels: Option<Vec<str>>) -> Vec<str> {
         if levels.len() > 0 {
             let out: Vec<str> = ["off"]
             for l in levels {
-                if think_normalize(l.clone()) != "off" {
+                if think_normalize(l) != "off" {
                     out.push(l.clone())
                 }
             }
@@ -813,7 +813,7 @@ pub fn think_clamp_with(mut cfg: Config, cached_levels: Option<Vec<str>>) -> boo
     }
     let allowed: Map<str, bool> = Map.new()
     for l in levels {
-        allowed.insert(think_normalize(l.clone()), true)
+        allowed.insert(think_normalize(l), true)
     }
     let want = think_normalize(cfg.effort)
     if allowed.contains(want) {
@@ -856,14 +856,14 @@ pub fn think_clamp_with(mut cfg: Config, cached_levels: Option<Vec<str>>) -> boo
 pub fn set_thinking_with(mut cfg: Config, level: str, save: bool, allowed_levels: Vec<str>) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
     let want = think_normalize(level)
     let ok = for l in allowed_levels {
-        if think_normalize(l.clone()) == want {
+        if think_normalize(l) == want {
             break true
         }
     } else {
         false
     }
     if !ok {
-        let opts = std.text.join(allowed_levels.clone(), ", ")
+        let opts = std.text.join(allowed_levels, ", ")
         fail err_msg("thinking level \"${level}\" not available; choose one of ${opts}")
     }
     cfg.effort = want
@@ -918,7 +918,7 @@ pub fn select_model_with(mut cfg: Config, ref: str, save: bool, oauth_token: Opt
     if has_prov {
         next.provider = p.name.clone()
         next.base_url = p.url.clone()
-        next.key = provider_key_with(p.clone(), oauth_token.clone())
+        next.key = provider_key_with(p, oauth_token)
     }
     if provider_only {
         let picked = p.model.clone()
@@ -937,7 +937,7 @@ pub fn select_model_with(mut cfg: Config, ref: str, save: bool, oauth_token: Opt
         let allowed = allowed_levels.clone()
         set_thinking_with(mut next, level, false, allowed)?
         save_effort = true
-    } else if think_clamp_with(mut next, cached_levels.clone()) {
+    } else if think_clamp_with(mut next, cached_levels) {
         save_effort = true
     }
     if save {
@@ -1048,7 +1048,7 @@ pub fn load_config_live() -> Config needs { std.sys.Env, std.sys.Fs, std.sys.Ran
 }
 
 pub fn set_thinking_live(mut cfg: Config, level: str, save: bool, cache: Map<str, Vec<ModelInfo>>) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { MiniError } {
-    let allowed = model_levels(cfg.clone(), cache)
+    let allowed = model_levels(cfg, cache)
     set_thinking_with(mut cfg, level, save, allowed)?
 }
 
@@ -1068,7 +1068,7 @@ pub fn select_model_live(mut cfg: Config, ref: str, save: bool, cache: Map<str, 
     }
     let next_preview = cfg.clone()
     next_preview.provider = prov_name
-    let cached = model_cached_levels(next_preview.clone(), cache.clone())
+    let cached = model_cached_levels(next_preview, cache)
     let allowed = model_levels(next_preview, cache)
     select_model_with(mut cfg, ref, save, tok, cached, allowed)?
 }

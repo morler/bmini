@@ -704,7 +704,7 @@ priv fn run_subagent_core(
         for i in 0..calls.len() {
             if parallel && std.tasks.scope_cancelled() { fail MiniError.Cancelled }
             if agent_name_allowed(allowed, calls[i].name) {
-                results.push(run_call(mut app, mut mcp, calls[i], false, !parallel, approve))
+                results.push(run_call(mut app, mut mcp, calls[i], CallFlags { allow_subagent: false, spill: !parallel }, approve))
                 if app.approval_cancelled { fail MiniError.Cancelled }
             } else {
                 results.push("error: tool ${calls[i].name} is not available in this subagent")
@@ -775,15 +775,21 @@ pub fn tool_agent(
 // Tool dispatcher
 // ============================================================================
 
+@derive(Copy)
 pub enum ToolApproval { Allow, Deny, Cancel }
+
+@derive(Copy)
+pub struct CallFlags {
+    pub allow_subagent: bool,
+    pub spill: bool,
+}
 
 // run_call runs one tool call and returns its clipped result.
 pub fn run_call(
     mut app: AppState,
     mut mcp: McpManager,
     c: Call,
-    allow_subagent: bool,
-    spill: bool,
+    flags: CallFlags,
     approve: Call -> ToolApproval from { approve },
 ) -> str needs {
     http.Client,
@@ -845,7 +851,7 @@ pub fn run_call(
     } else if c.name == "code" {
         try { Result.Ok(tool_code(args)?) } catch { e => Result.Err(e) }
     } else if c.name == "agent" {
-        if !allow_subagent {
+        if !flags.allow_subagent {
             Result.Err(err_msg("nested subagents are not allowed"))
         } else {
             try { Result.Ok(tool_agent(mut app, mut mcp, args, approve)?) } catch { e => Result.Err(e) }
@@ -860,7 +866,7 @@ pub fn run_call(
     if res.is_empty() {
         return "(no output)"
     }
-    if spill { save_cut(res, 30000u64) } else { agent_clip(res, 30000u64) }
+    if flags.spill { save_cut(res, 30000u64) } else { agent_clip(res, 30000u64) }
 }
 
 // ============================================================================
@@ -1195,7 +1201,7 @@ priv fn agent_run_body(
                 if agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"
                 } else {
-                    let r = run_call(mut app, mut mcp, calls[i], true, true, approve)
+                    let r = run_call(mut app, mut mcp, calls[i], CallFlags { allow_subagent: true, spill: true }, approve)
                     if agent_cancelled(cancelled) {
                         if r.ends_with("[interrupted by the user]") {
                             results[i] = save_cut(r, 30000u64)
@@ -1217,7 +1223,7 @@ priv fn agent_run_body(
                 if app.approval_cancelled || agent_cancelled(cancelled) {
                     results[i] = "[interrupted by the user]"
                 } else {
-                    let r = run_call(mut app, mut mcp, calls[i], true, true, approve)
+                    let r = run_call(mut app, mut mcp, calls[i], CallFlags { allow_subagent: true, spill: true }, approve)
                     if app.approval_cancelled || agent_cancelled(cancelled) {
                         if r.ends_with("[interrupted by the user]") {
                             results[i] = save_cut(r, 30000u64)

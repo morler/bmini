@@ -447,7 +447,7 @@ pub fn oauth_get_token(provider_name: str) -> Option<OAuthToken> needs { std.sys
                         }
                         let ext_exp = ext.expires_at
                         if ext_exp == 0 {
-                            ext_exp = jwt_expiry(ext.access_token.clone())
+                            ext_exp = jwt_expiry(ext.access_token)
                         }
                         if tok_exp > 0 && ext_exp > tok_exp {
                             return Option.Some(ext)
@@ -617,7 +617,7 @@ pub fn oauth_post_token(endpoint: str, form: str) -> (OAuthTokenResp, u16) needs
 
 priv fn cline_refresh_token_with(cur: OAuthToken, eps: OAuthEndpoints) -> OAuthToken needs { http.Client } fails { MiniError } {
     let payload = j_encode(j_obj([
-        ("refreshToken", j_str(cur.refresh_token.clone())),
+        ("refreshToken", j_str(cur.refresh_token)),
         ("grantType", j_str("refresh_token")),
     ]))
     let (status, body) = http_post_json(eps.cline_refresh_url, payload)?
@@ -755,7 +755,7 @@ pub fn oauth_ensure_token_with(p: Provider, cfg: Config, force_refresh: bool, ep
     let tok_opt = oauth_get_token(p.name)
     let .Some(tok0) = tok_opt else {
         if !cfg.key.is_empty() {
-            return Result.Ok((cfg.key.clone(), jwt_account_id(cfg.key.clone(), "")))
+            return Result.Ok((cfg.key.clone(), jwt_account_id(cfg.key, "")))
         }
         return Result.Err(err_no_key(prov_no_key_msg(p)))
     }
@@ -889,7 +889,7 @@ pub fn codex_build_auth_url_with(challenge: str, state: str, eps: OAuthEndpoints
         ("scope", "openid profile email offline_access"),
         ("state", state.clone()),
     ])
-    std.text.concat(std.text.concat(eps.codex_authorize_url.clone(), "?"), q)
+    std.text.concat(std.text.concat(eps.codex_authorize_url, "?"), q)
 }
 
 pub fn codex_build_auth_url(challenge: str, state: str) -> str {
@@ -956,7 +956,7 @@ pub fn codex_exchange_code_with(code: str, verifier: str, eps: OAuthEndpoints) -
         ("code_verifier", verifier.clone()),
         ("redirect_uri", eps.codex_redirect_uri.clone()),
     ])
-    let (tr, status) = oauth_post_token(eps.codex_token_url.clone(), form)?
+    let (tr, status) = oauth_post_token(eps.codex_token_url, form)?
     if status != 200u16 || tr.access_token.is_empty() {
         let msg = tr.error
         if !tr.error_description.is_empty() {
@@ -1127,9 +1127,9 @@ priv fn open_browser_quiet(raw_url: str) needs { std.sys.Process } {
 /// Full browser login with an injected browser opener (used by tests).
 priv fn codex_oauth_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: |str| -> ()) -> OAuthToken needs { std.sys.Net, http.Client, std.sys.Clock, std.sys.Random } fails { MiniError } {
     let (verifier, challenge, state) = pkce_pair()?
-    let auth_url = codex_build_auth_url_with(challenge, state.clone(), eps.clone())
+    let auth_url = codex_build_auth_url_with(challenge, state, eps)
     let addr_res: Result<std.sys.SocketAddr, std.Malformed> = try {
-        Result.Ok(std.sys.SocketAddr.parse(eps.codex_redirect_addr.clone())?)
+        Result.Ok(std.sys.SocketAddr.parse(eps.codex_redirect_addr)?)
     } catch {
         e => Result.Err(e)
     }
@@ -1159,9 +1159,9 @@ pub fn codex_oauth_login(mut out: str, eps: OAuthEndpoints) -> OAuthToken needs 
 /// Browser login with manual paste fallback when the loopback port cannot bind.
 pub fn codex_oauth_login_with_fallback(mut out: str, eps: OAuthEndpoints, opener: |str| -> (), prompt_fn: |str| -> Option<str>) -> OAuthToken needs { std.sys.Net, http.Client, std.sys.Clock, std.sys.Random } fails { MiniError } {
     let (verifier, challenge, state) = pkce_pair()?
-    let auth_url = codex_build_auth_url_with(challenge, state.clone(), eps.clone())
+    let auth_url = codex_build_auth_url_with(challenge, state, eps)
     let addr_res: Result<std.sys.SocketAddr, std.Malformed> = try {
-        Result.Ok(std.sys.SocketAddr.parse(eps.codex_redirect_addr.clone())?)
+        Result.Ok(std.sys.SocketAddr.parse(eps.codex_redirect_addr)?)
     } catch {
         e => Result.Err(e)
     }
@@ -1217,7 +1217,7 @@ pub fn grok_device_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: 
         ("client_id", eps.grok_client_id.clone()),
         ("scope", eps.grok_scope.clone()),
     ])
-    let (status, body_str) = http_post_form(eps.grok_device_auth_url.clone(), form)?
+    let (status, body_str) = http_post_form(eps.grok_device_auth_url, form)?
     if status != 200u16 {
         fail err_msg("SuperGrok device auth failed (HTTP ${status}): ${clip_str(std.text.trim(body_str), 200)}")
     }
@@ -1272,7 +1272,7 @@ pub fn grok_device_login_with_opener(mut out: str, eps: OAuthEndpoints, opener: 
             if tr.expires_in > 0 {
                 tok.expires_at = now_unix_secs() + tr.expires_in
             } else {
-                tok.expires_at = jwt_expiry(tok.access_token.clone())
+                tok.expires_at = jwt_expiry(tok.access_token)
             }
             break tok
         }

@@ -94,7 +94,7 @@ pub fn undo_pop(mut st: UndoState) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } 
                 continue
             }
             let write_ok = try {
-                std.sys.Fs.write(path.clone(), data)?
+                std.sys.Fs.write(path, data)?
                 true
             } catch {
                 std.sys.IoError { .. } => false
@@ -106,7 +106,7 @@ pub fn undo_pop(mut st: UndoState) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } 
             restored.push(path)
         } else {
             let removed_ok = try {
-                std.sys.Fs.remove(path.clone())?
+                std.sys.Fs.remove(path)?
                 true
             } catch {
                 std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => true,

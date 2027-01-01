@@ -61,7 +61,7 @@ pub fn model_line(m: ModelInfo) -> str {
         parts.push(m.name.clone())
     }
     if !m.levels.is_empty() {
-        let levels = std.text.join(m.levels.clone(), " ")
+        let levels = std.text.join(m.levels, " ")
         parts.push("[${levels}]")
     }
     std.text.join(parts, "  ")
@@ -203,7 +203,7 @@ pub fn parse_cli_flags(args: Vec<str>) -> Result<ParsedFlags, (u8, str)> {
             || name == "help"
         if is_bool_flag {
             let bval: bool = if inline_val is .Some(v) {
-                let parsed = cli_parse_bool(v.clone())
+                let parsed = cli_parse_bool(v)
                 if parsed is .Some(b) {
                     b
                 } else {
@@ -327,7 +327,7 @@ pub fn run_tool_cli(
     } else if t.name == "code" {
         try { Result.Ok(tool_code(args_val)?) } catch { e => Result.Err(e) }
     } else {
-        try { Result.Ok(mcp_call_tool(mut mcp, t.name.clone(), args_val)?) } catch { e => Result.Err(e) }
+        try { Result.Ok(mcp_call_tool(mut mcp, t.name, args_val)?) } catch { e => Result.Err(e) }
     }
     match res {
         .Ok(s) => Result.Ok(s),
@@ -352,9 +352,9 @@ priv fn cli_list_models(
 } fails { MiniError } {
     let eff = cfg.clone()
     let account = ""
-    if prov_builtin(cfg.provider.clone()) is .Some(p) {
+    if prov_builtin(cfg.provider) is .Some(p) {
         let tok_res: Result<(str, str), MiniError> = try {
-            Result.Ok(oauth_ensure_token(p.clone(), cfg.clone(), false)?)
+            Result.Ok(oauth_ensure_token(p, cfg, false)?)
         } catch {
             e => Result.Err(e)
         }
@@ -365,9 +365,9 @@ priv fn cli_list_models(
             }
             .Err(e) => {
                 if cfg.provider == "clinepass" {
-                    let fb = fallback_models(cfg.clone())
+                    let fb = fallback_models(cfg)
                     if !fb.is_empty() {
-                        cache.insert(model_cache_key(cfg.clone()), fb.clone())
+                        cache.insert(model_cache_key(cfg), fb.clone())
                         return fb
                     }
                 }
@@ -452,7 +452,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         }
         let out = ""
         let upd_res: Result<(), MiniError> = try {
-            run_update_default(target.clone(), "", mut out)?
+            run_update_default(target, "", mut out)?
             Result.Ok(())
         } catch {
             e => Result.Err(e)
@@ -576,7 +576,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
                 cfg.base_url = p.url.clone()
                 cfg.key = provider_key_live(p)
             } else {
-                flags.model_ref = resolve_provider_model_ref(p.name.clone(), flags.model_ref.clone())
+                flags.model_ref = resolve_provider_model_ref(p.name, flags.model_ref.clone())
             }
         } else {
             cli_err("error: unknown provider ${flags.provider}")
@@ -614,7 +614,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
 
     if flags.list_models {
         if cfg.provider != "openrouter" && cfg.provider != "clinepass" {
-            if cfg_key_error(cfg.clone()) is .Some(e) {
+            if cfg_key_error(cfg) is .Some(e) {
                 cli_err("error: ${e.text()}")
                 return 1u8
             }
@@ -665,12 +665,12 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
         return run_interactive_entry(mut app, mut sess, mut history, flags.resume)
     }
 
-    if cfg_key_error(cfg.clone()) is .Some(e) {
+    if cfg_key_error(cfg) is .Some(e) {
         cli_err("error: ${e.text()}")
         return 1u8
     }
     let cwd = current_dir()
-    let trusted = is_project_trusted(cwd.clone())
+    let trusted = is_project_trusted(cwd)
     let mcp = mcp_init(cwd, trusted)
     let (msg, attached) = build_user_message(flags.prompt.clone())
     if attached.is_empty() {

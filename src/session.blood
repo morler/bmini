@@ -369,11 +369,11 @@ priv fn usage_from_value(v: std.json.Value) -> Usage {
 
 priv fn session_file_to_value(f: SessionFile) -> std.json.Value {
     j_obj([
-        ("id", j_str(f.id.clone())),
-        ("name", j_str(f.name.clone())),
-        ("cwd", j_str(f.cwd.clone())),
-        ("model", j_str(f.model.clone())),
-        ("provider", j_str(f.provider.clone())),
+        ("id", j_str(f.id)),
+        ("name", j_str(f.name)),
+        ("cwd", j_str(f.cwd)),
+        ("model", j_str(f.model)),
+        ("provider", j_str(f.provider)),
         ("created", j_str(session_time_text(f.created))),
         ("updated", j_str(session_time_text(f.updated))),
         ("usage", usage_to_value(f.usage)),
@@ -506,7 +506,7 @@ priv fn session_write(mut st: SessionState, dir: str, cwd: str, history: Vec<std
         messages: history.clone(),
     }
     let encoded = j_encode(session_file_to_value(file))
-    let path = session_path_in(dir, st.id.clone())
+    let path = session_path_in(dir, st.id)
     if write_atomic_text_mode(path, encoded, 0o600) {
         st.updated = now
     }
