@@ -136,8 +136,23 @@ priv fn md_wrap_cases() -> Vec<MdWrapCase> {
     })
     cases.push(MdWrapCase {
         input: "short supercalifragilisticexpialidocious end\n",
-        want: "short\nsupercalifragilisticexpialidocious\nend\n",
+        want: "short\nsupercalifragilistic\nexpialidocious end\n",
         width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: "short **supercalifragilisticexpialidocious** end\n",
+        want: "short\n\x1b[1msupercalifragilistic\nexpialidocious\x1b[0m end\n",
+        width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: std.text.concat(std.text.repeat("é", 12), "\n"),
+        want: std.text.join([std.text.repeat("é", 5), std.text.repeat("é", 5), std.text.repeat("é", 2), ""], "\n"),
+        width: 5,
+    })
+    cases.push(MdWrapCase {
+        input: std.text.concat(std.text.repeat("👨‍👩‍👧‍👦", 6), "\n"),
+        want: std.text.join([std.text.repeat("👨‍👩‍👧‍👦", 2), std.text.repeat("👨‍👩‍👧‍👦", 2), std.text.repeat("👨‍👩‍👧‍👦", 2), ""], "\n"),
+        width: 4,
     })
     cases.push(MdWrapCase {
         input: md_fence_x_input(60),
@@ -153,6 +168,36 @@ priv fn md_wrap_cases() -> Vec<MdWrapCase> {
         input: "日本語 テキスト 漢字 もっと 長い 文章です\n",
         want: "日本語 テキスト 漢字\nもっと 長い 文章です\n",
         width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: "状态status=200结果OK正常\n",
+        want: "状态status=200结果OK\n正常\n",
+        width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: "日本語テキスト漢字もっと長い文章です\n",
+        want: "日本語テキスト漢字も\nっと長い文章です\n",
+        width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: "hello 世界\n",
+        want: "hello 世\n界\n",
+        width: 8,
+    })
+    cases.push(MdWrapCase {
+        input: "12345678901234567890123 正常\n",
+        want: "12345678901234567890\n123 正常\n",
+        width: 20,
+    })
+    cases.push(MdWrapCase {
+        input: "\tabc def\n",
+        want: "\tabc\n\tdef\n",
+        width: 12,
+    })
+    cases.push(MdWrapCase {
+        input: "ab\tcd ef\n",
+        want: "ab\tcd\nef\n",
+        width: 12,
     })
     cases.push(MdWrapCase {
         input: "12345678901234567890\n",
@@ -280,6 +325,14 @@ test "md render flush" {
     let got = std.text.concat(a, b)
     assert got == "\x1b[1mopen\x1b[0m"
     assert m.write("plain") == "plain"
+}
+
+test "md wrap width survives flush" {
+    let m = md_new(10, true, false)
+    let first = std.text.concat(m.write("aaaa bbbb\n"), m.flush())
+    assert first == "aaaa bbbb\n"
+    let second = std.text.concat(m.write("cccc dddd eeee\n"), m.flush())
+    assert second == "cccc dddd\neeee\n"
 }
 
 test "md render base style" {

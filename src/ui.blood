@@ -60,25 +60,9 @@ priv fn cut_cols(s: str, n: u64) -> str {
     out
 }
 
-/// Cut s to at most n Unicode scalars, including the ellipsis.
+/// Cut s to at most n display columns, including the ellipsis.
 pub fn cut_width(s: str, n: u64) -> str {
-    if n == 0 {
-        return ""
-    }
-    if std.text.char_count(s) <= n {
-        return s.clone()
-    }
-    let out = ""
-    let used: u64 = 0
-    for r in s.chars() {
-        if used >= n - 1 {
-            break
-        }
-        std.text.push_scalar(mut out, r)
-        used += 1
-    }
-    out.push("…")
-    out
+    cut_cols(s, n)
 }
 
 fn trim_right_newlines(s: str) -> str {

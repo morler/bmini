@@ -35,7 +35,9 @@ test "check cut_width" {
         ("abcdef", 4, "abc…"),
         ("abcdef", 1, "…"),
         ("abcdef", 0, ""),
-        ("日本語テスト", 3, "日本…"),
+        ("日本語テスト", 3, "日…"),
+        ("日本語", 5, "日本…"),
+        ("A日本B", 4, "A日…"),
     ]
     for c in cases {
         assert cut_width(c.0, c.1) == c.2

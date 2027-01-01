@@ -36,6 +36,7 @@ pub struct MdRenderer {
     priv fence_cyan: bool = false,
 
     priv width: u64 = 0,
+    priv wrap_width: u64 = 0,
     priv base: str = "",
     priv base_open: bool = false,
     priv col: u64 = 0,
@@ -43,7 +44,6 @@ pub struct MdRenderer {
     priv cont: str = "",
     priv cont_w: u64 = 0,
     priv hold: str = "",
-    priv hold_w: u64 = 0,
     priv spaces: str = "",
     priv line_words: u64 = 0,
     priv min_words: u64 = 0,
@@ -56,6 +56,7 @@ pub struct MdRenderer {
 priv fn md_new(width: u64, is_tty: bool, dim_mode: bool) -> MdRenderer {
     let m = MdRenderer {}
     m.width = width
+    m.wrap_width = width
     m.is_tty = is_tty
     if dim_mode {
         m.base = "\x1b[2m"
@@ -66,6 +67,9 @@ priv fn md_new(width: u64, is_tty: bool, dim_mode: bool) -> MdRenderer {
 // Write adds a chunk and returns the text that can be printed now.
 // When is_tty is false, the renderer passes chunks through raw.
 pub fn MdRenderer.write(mut m: MdRenderer, chunk: str) -> str {
+    if m.width == 0 && m.wrap_width > 0 {
+        m.width = m.wrap_width
+    }
     if !m.is_tty {
         return chunk.clone()
     }
@@ -104,7 +108,7 @@ priv fn MdRenderer.reset(mut m: MdRenderer) {
     m.prev_word = false
     m.fence_char = 0
     m.fence_cyan = false
-    m.width = 0
+    m.width = m.wrap_width
     m.base = ""
     m.base_open = false
     m.col = 0
@@ -112,7 +116,6 @@ priv fn MdRenderer.reset(mut m: MdRenderer) {
     m.cont = ""
     m.cont_w = 0
     m.hold = ""
-    m.hold_w = 0
     m.spaces = ""
     m.line_words = 0
     m.min_words = 0
@@ -142,17 +145,30 @@ priv fn md_rune_width(r: u32) -> u64 {
     }
 }
 
-// textWidth is the display width of plain text.
-priv fn text_width(s: str) -> u64 {
+// md_advance_col advances one scalar, with tabs moving to the next 8-column stop.
+priv fn md_advance_col(col: u64, r: u32) -> u64 {
+    if r == '\t' {
+        return col + 8 - col % 8
+    }
+    col + md_rune_width(r)
+}
+
+// text_width_at is the display width of plain text starting at column start.
+priv fn text_width_at(s: str, start: u64) -> u64 {
     let n = s.len()
-    let w: u64 = 0
+    let col = start
     let i: u64 = 0
     while i < n {
         let (r, sz, _full) = decode_utf8(s, i)
-        w += md_rune_width(r)
+        col = md_advance_col(col, r)
         i += sz
     }
-    w
+    col - start
+}
+
+// textWidth is the display width of plain text starting at column zero.
+priv fn text_width(s: str) -> u64 {
+    text_width_at(s, 0)
 }
 
 // isWordByte reports whether b is an ASCII letter or digit.
@@ -235,9 +251,62 @@ priv fn decode_utf8(s: str, at: u64) -> (u32, u64, bool) {
     (0xFFFDu32, 1, true)
 }
 
+priv fn md_cluster_width(s: str) -> u64 {
+    let (r, _sz, _full) = decode_utf8(s, 0)
+    if r < 32u32 || r == 127u32 || (r >= 128u32 && r <= 159u32) {
+        return md_rune_width(r)
+    }
+    std.text.grapheme_width(s)
+}
+
 priv fn slice_owned(s: str, from: u64, to: u64) -> str {
     let v: view str = s[from..to]
     v.to_owned()
+}
+
+// md_csi_len returns the byte length of one complete ANSI CSI sequence.
+priv fn md_csi_len(s: str, at: u64) -> u64 {
+    if s.byte(at) != 0x1b || at + 1 >= s.len() || s.byte(at + 1) != '[' {
+        return 0
+    }
+    let j = at + 2
+    while j < s.len() && !(s.byte(j) >= 0x40 && s.byte(j) <= 0x7e) {
+        j += 1
+    }
+    if j < s.len() {
+        return j + 1 - at
+    }
+    0
+}
+
+// md_hold_info measures visible grapheme clusters and finds CJK-style break opportunities.
+// Returns (total width, first cluster width, has a wide cluster).
+priv fn md_hold_info(s: str) -> (u64, u64, bool) {
+    let total: u64 = 0
+    let first: u64 = 0
+    let wide = false
+    let seen = false
+    let i: u64 = 0
+    while i < s.len() {
+        let csi_w = md_csi_len(s, i)
+        if csi_w > 0 {
+            i += csi_w
+            continue
+        }
+        let next = std.text.next_grapheme(s, i)
+        let piece = slice_owned(s, i, next)
+        let w = md_cluster_width(piece)
+        if !seen {
+            first = w
+            seen = true
+        }
+        total += w
+        if w > 1 {
+            wide = true
+        }
+        i = next
+    }
+    (total, first, wide)
 }
 
 priv fn tail_from(s: str, from: u64) -> str {
@@ -619,7 +688,6 @@ priv fn MdRenderer.text(mut m: MdRenderer, mut b: std.text.Builder, s: str, r: u
         return
     }
     m.hold.push(s)
-    m.hold_w += md_rune_width(r)
 }
 
 // writePlain feeds plain text string s through m.text scalar by scalar.
@@ -634,28 +702,57 @@ priv fn MdRenderer.write_plain(mut m: MdRenderer, mut b: std.text.Builder, s: st
     }
 }
 
-// endWord writes the held word, first wrapping to a new line when it does not fit.
+priv fn MdRenderer.wrap_line(mut m: MdRenderer, mut b: std.text.Builder) {
+    b.push_str("\n")
+    b.push_str(m.cont)
+    m.col = m.cont_w
+    m.line_words = 0
+    m.min_words = 1
+}
+
+// endWord writes the held word, preserving word wrap for narrow ASCII words,
+// breaking at grapheme clusters for wide text, and splitting overlong words.
 priv fn MdRenderer.end_word(mut m: MdRenderer, mut b: std.text.Builder) {
     if m.hold.is_empty() {
         return
     }
-    let spaces_w = text_width(m.spaces)
-    let w: u64 = spaces_w
-    if m.line_words >= m.min_words && m.col + spaces_w + m.hold_w > m.width {
+    let (hold_w, first_w, breakable) = md_hold_info(m.hold)
+    let spaces_w = text_width_at(m.spaces, m.col)
+    if !breakable && m.line_words >= m.min_words && m.col + spaces_w + hold_w > m.width {
         m.spaces = ""
-        w = 0
-        b.push_str("\n")
-        b.push_str(m.cont)
-        m.col = m.cont_w
-        m.line_words = 0
-        m.min_words = 1
+        m.wrap_line(mut b)
     }
+    let pending_w = text_width_at(m.spaces, m.col)
+    if first_w > 0 && m.col + pending_w + first_w > m.width
+        && m.col + pending_w > m.cont_w
+    {
+        m.spaces = ""
+        m.wrap_line(mut b)
+    }
+    let leading_w = text_width_at(m.spaces, m.col)
     b.push_str(m.spaces)
-    b.push_str(m.hold)
-    m.col += w + m.hold_w
+    m.col += leading_w
     m.spaces = ""
+    let i: u64 = 0
+    while i < m.hold.len() {
+        let csi_w = md_csi_len(m.hold, i)
+        if csi_w > 0 {
+            let sequence = slice_owned(m.hold, i, i + csi_w)
+            b.push_str(sequence)
+            i += csi_w
+            continue
+        }
+        let next = std.text.next_grapheme(m.hold, i)
+        let piece = slice_owned(m.hold, i, next)
+        let w = md_cluster_width(piece)
+        if m.col + w > m.width && m.col > m.cont_w {
+            m.wrap_line(mut b)
+        }
+        b.push_str(piece)
+        m.col += w
+        i = next
+    }
     m.hold = ""
-    m.hold_w = 0
     m.line_words += 1
 }
 
@@ -857,7 +954,7 @@ priv fn MdRenderer.run(mut m: MdRenderer, eof: bool) -> str {
                     let piece = slice_owned(m.buf, 0, 1)
                     b.push_str(piece)
                     m.line_indent.push(piece)
-                    m.col += md_rune_width(bc.to_u32())
+                    m.col = md_advance_col(m.col, bc.to_u32())
                     m.buf = tail_from(m.buf, 1)
                     m.indented = true
                 }
