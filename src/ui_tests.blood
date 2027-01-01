@@ -511,7 +511,7 @@ test "raw text and reasoning writers" {
 }
 
 test "JSONL writes events immediately without reasoning or tool payloads" {
-    provide { std.sys.Stdio.Capture, std.sys.Tty.Live, std.sys.MemFs, std.sys.Env.Test } {
+    provide { std.os.Libc, std.sys.Stdio.Capture, std.sys.Tty.Live, std.sys.MemFs, std.sys.Env.Test } {
         let ui = UiState { jsonl: true, show_reasoning: true }
         let stream = ui_md_stream_new(ui)
         ui_text_md(mut ui, mut stream, "partial")
@@ -538,7 +538,7 @@ test "JSONL writes events immediately without reasoning or tool payloads" {
 }
 
 test "result and usage writers write to stderr" {
-    provide { std.sys.Stdio.Capture, std.sys.Tty.Live } {
+    provide { std.os.Libc, std.sys.Stdio.Capture, std.sys.Tty.Live } {
         let ui = UiState { width_override: 100 }
         ui_result(mut ui, Call { name: "read", args: "" }, "     1\ta\n")
         assert ui.ended_nl
@@ -562,7 +562,7 @@ priv layer UiWidthTest: std.sys.Tty needs { std.sys.Tty } {
 }
 
 test "width and tty helpers honor overrides and output descriptors" {
-    provide { std.sys.Stdio.Capture, std.sys.Tty.Live, UiWidthTest } {
+    provide { std.sys.Stdio.Capture, std.sys.Tty.Live, UiWidthTest, std.os.Libc } {
         let normal = UiState { width_override: 77, is_tty_override: .Some(false) }
         assert ui_width(normal) == 77
         assert !is_stdout_tty(normal)
@@ -577,7 +577,7 @@ test "width and tty helpers honor overrides and output descriptors" {
 }
 
 test "call writer emits a header line" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Tty.Live } {
+    provide { std.os.Libc, std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Tty.Live } {
         let ui = UiState { width_override: 100, is_tty_override: .Some(false) }
         ui_call(mut ui, Call { name: "read", args: r#"{"path":"a.go"}"# })
         assert ui.ended_nl

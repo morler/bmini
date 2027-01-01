@@ -43,7 +43,7 @@ available; set `BMINI_NO_UPDATE_CHECK=1` to turn that check off. To uninstall,
 delete the `bmini` binary (and `bmini.exe` on Windows) and the line that ends with
 `# bmini` from your shell's start-up file.
 
-Build and install from source with [Blood](https://github.com/anomalyco/blood) (`v0.0.28`, Clang 16+, LLD on Linux):
+Build and install from source with [Blood](https://github.com/anomalyco/blood) (`v0.0.30`, Clang 18+ (Apple Clang 17+) on non-Windows AArch64, Clang 16+ elsewhere, LLD on Linux):
 
     curl -fsSL https://github.com/morler/bmini/releases/latest/download/install.sh | BMINI_FROM_SOURCE=1 sh
 
@@ -67,7 +67,7 @@ with `$env:BMINI_FROM_SOURCE = '1'`.
 
 ## Build & Test
 
-Requires [Blood](https://github.com/anomalyco/blood) (`v0.0.28`), Clang 16+,
+Requires [Blood](https://github.com/anomalyco/blood) (`v0.0.30`), Clang 18+ (Apple Clang 17+) on non-Windows AArch64, Clang 16+ elsewhere,
 and LLD (on Linux). Sources and tests live in `src/`. `package.blood` declares
 first-party Blood `http`, `regex`, and `tls`
 dependencies pinned in `package.lock`.

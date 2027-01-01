@@ -49,6 +49,7 @@ test "approval mode escapes terminal controls without removing line breaks" {
 test "confirm rejects one-shot and redirected runs before model requests" {
     provide {
         std.sys.Host, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
+        std.os.Libc,
     } {
         provide { std.sys.Stdio.Capture } {
             std.sys.Stdio.Capture.set_tty(true)
@@ -75,6 +76,7 @@ priv layer ApprovalRawModeFails: std.sys.Tty needs { std.sys.Stdio } {
 test "confirm propagates raw mode failure as a nonzero exit code" {
     provide {
         std.sys.Host, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
+        std.os.Libc,
     } {
         provide { std.sys.Stdio.Capture, ApprovalRawModeFails } {
             std.sys.Stdio.Capture.set_tty(true)
@@ -147,6 +149,7 @@ test "confirmation gates writes, scripts and subagent tools before execution" {
 
 test "cancelling approval does not write or send another request" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Test, std.sys.Random.Fixed, std.sys.Clock.Test,
         std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live, std.tasks.Tasks.Deterministic,

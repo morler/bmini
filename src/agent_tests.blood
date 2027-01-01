@@ -804,6 +804,7 @@ test "TestRunAgentCancelled" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -860,6 +861,7 @@ test "TestRunAgentCancelled" {
 
 test "goal agent stops only on an explicit safe outcome" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -913,6 +915,7 @@ test "goal agent stops only on an explicit safe outcome" {
 
 test "goal agent uses local reads and stops before unapproved tools" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
         AgentTSeqClient,
@@ -961,6 +964,7 @@ test "goal agent uses local reads and stops before unapproved tools" {
 test "watched agent inserts followups once after tool results" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed,
         std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture,
@@ -997,6 +1001,7 @@ test "watched agent inserts followups once after tool results" {
 test "watched agent does not save followups on an unconfirmed request" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed,
         std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture,
@@ -1026,6 +1031,7 @@ test "watched agent does not save followups on an unconfirmed request" {
 test "TestRunAgentStreamingToolCalls" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
@@ -1181,6 +1187,7 @@ priv fn agent_t_incomplete_tool_reply(
 test "TestRunAgentLengthFinishDoesNotExecuteTools" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
@@ -1227,6 +1234,7 @@ test "TestRunAgentLengthFinishDoesNotExecuteTools" {
 test "TestRunAgentIncompleteResponsesDoesNotExecuteTools" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
@@ -1306,6 +1314,7 @@ test "TestSubagentLengthFinishReturnsTextWithoutExecutingTools" {
 test "TestRunAgentWriteUndo" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,
@@ -1360,6 +1369,7 @@ test "TestRunAgentStepLimit" {
     ))
     let env = std.sys.EnvMap.from([("HOME", "/home/agent"), ("MINI_STEPS", "2")])?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -1400,6 +1410,7 @@ test "TestRunAgentAutoCompact" {
     let stub_cfg = http.ClientStubConfig.empty().with_default_reply(agent_t_text_reply("done", 100i64, 5i64))
     let env = std.sys.EnvMap.from([("HOME", "/home/agent"), ("MINI_CONTEXT", "50")])?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -1447,6 +1458,7 @@ test "TestRunAgentAutoCompact" {
 test "TestRunAgent401RefreshesOnce" {
     let env = agent_t_env("/home/agent")?
     provide {
+        std.os.Libc,
         std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()),
         AgentTSeqCtlMem,

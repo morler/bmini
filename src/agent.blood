@@ -885,14 +885,14 @@ priv fn agent_terminal_text(s: str) -> str {
     out
 }
 
-priv fn agent_ui_call(mut ui: UiState, c: Call, confirm: bool) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env } {
+priv fn agent_ui_call(mut ui: UiState, c: Call, confirm: bool) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env, std.os.Libc } {
     if confirm {
         let safe = Call { name: std.text.escape_term_hazards(c.name), args: "{}", ..c.clone() }
         ui_call(mut ui, safe)
     } else { ui_call(mut ui, c) }
 }
 
-priv fn agent_ui_result(mut ui: UiState, c: Call, text: str, confirm: bool) needs { std.sys.Stdio, std.sys.Tty } {
+priv fn agent_ui_result(mut ui: UiState, c: Call, text: str, confirm: bool) needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
     if confirm {
         ui_result(mut ui, Call { name: std.text.escape_term_hazards(c.name), args: "{}", ..c.clone() }, agent_terminal_text(text))
     } else { ui_result(mut ui, c, text) }
@@ -934,6 +934,7 @@ priv fn agent_stream_step(
     std.sys.Random,
     std.sys.Stdio,
     std.sys.Tty,
+    std.os.Libc,
 } {
     let render = std.sync.Mutex.new(AgentRenderState {
         ui: app.ui,
@@ -1046,6 +1047,7 @@ priv fn agent_run_body(
     std.sys.Stdio,
     std.sys.Tty,
     std.tasks.Tasks,
+    std.os.Libc,
 } fails { MiniError } {
     let goal_mode = !goal.is_empty()
     let limit = if goal_mode { std.num.min(step_limit(), GOAL_MAX_STEPS) } else { step_limit() }
@@ -1261,6 +1263,7 @@ priv fn agent_run_impl(
     std.sys.Stdio,
     std.sys.Tty,
     std.tasks.Tasks,
+    std.os.Libc,
 } fails { MiniError } {
     app.approval_cancelled = false
     undo_begin_turn(mut app.undo)
@@ -1300,6 +1303,7 @@ pub fn run_agent(
     std.sys.Stdio,
     std.sys.Tty,
     std.tasks.Tasks,
+    std.os.Libc,
 } fails { MiniError } {
     agent_run_impl(mut app, mut mcp, mut history, || -> bool { false }, .None, "", { => Vec.new<str>() }, |_| {}, |_| { ToolApproval.Deny })?
 }
@@ -1321,6 +1325,7 @@ pub fn run_agent_with_cancel(
     std.sys.Stdio,
     std.sys.Tty,
     std.tasks.Tasks,
+    std.os.Libc,
 } fails { MiniError } {
     agent_run_watched(mut app, mut mcp, mut history, cancel, goal, { => Vec.new<str>() }, |_| {}, |_| { ToolApproval.Deny })?
 }
@@ -1344,6 +1349,7 @@ priv fn agent_run_watched(
     std.sys.Stdio,
     std.sys.Tty,
     std.tasks.Tasks,
+    std.os.Libc,
 } fails { MiniError } {
     agent_run_impl(mut app, mut mcp, mut history, || -> bool {
         if cancel is .Some(tok) {

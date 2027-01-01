@@ -323,6 +323,7 @@ test "run_cli version and help" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -362,6 +363,7 @@ test "run_cli update help" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -384,6 +386,7 @@ test "run_cli rejects flag errors" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -421,6 +424,7 @@ test "run_cli interactive requires tty" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -443,6 +447,7 @@ test "run_cli clinepass list models without key" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -465,6 +470,7 @@ test "run_cli openrouter list models without key" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -497,6 +503,7 @@ test "run_cli list models requires key for opencode" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -519,6 +526,7 @@ test "run_cli provider model one-shot" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -549,6 +557,7 @@ test "run_cli provider model one-shot" {
 test "run_cli streams one-shot JSONL only when requested" {
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -583,6 +592,7 @@ test "run_cli piped stdin prompt" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -611,6 +621,7 @@ test "run_cli tool mode read and errors" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -659,6 +670,7 @@ test "run_cli continue session" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),

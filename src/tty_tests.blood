@@ -216,6 +216,7 @@ test "tty TestBangCommand" {
 
 test "tty TestBangCommandInputHistory" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -404,6 +405,7 @@ test "tty TestWatchCancelCollectsText" {
 
 test "tty TestInteractiveFirstRun" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -461,6 +463,7 @@ test "tty TestInteractiveFirstRun" {
 
 test "tty TestInteractiveBlockedModelCall" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -498,6 +501,7 @@ test "tty TestInteractiveBlockedModelCall" {
 
 test "tty TestInteractiveNoKeyDoesNotPreload" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -527,6 +531,7 @@ test "tty TestInteractiveNoKeyDoesNotPreload" {
 
 test "tty TestInteractivePreloadModels" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -589,6 +594,7 @@ test "tty TestReadLineMenuEnterShowsLabel" {
 
 test "tty interactive loop handles compact and quit" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -638,6 +644,7 @@ test "tty interactive loop handles compact and quit" {
 
 test "tty interactive step reload resets prompt cache" {
     provide {
+        std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,

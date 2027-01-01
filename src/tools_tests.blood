@@ -209,7 +209,7 @@ test "TestShellKillsProcessTree" {
 }
 
 test "TestSysTermWidth" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let w = sys_term_width()
         assert w >= 5u64
     }
@@ -838,7 +838,7 @@ priv layer TerminalSetupTest: std.sys.Tty needs { std.sys.Stdio } {
 }
 
 test "TestTerminalSetup" {
-    provide { std.sys.Stdio.Capture, TerminalSetupTest } {
+    provide { std.sys.Stdio.Capture, TerminalSetupTest, std.os.Libc } {
         let saved = sys_terminal_setup()
         sys_restore(saved)
         sys_restore()

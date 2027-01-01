@@ -685,7 +685,7 @@ pub fn is_stderr_tty(ui: UiState) -> bool needs { std.sys.Stdio } {
 }
 
 /// Width of the output stream's terminal, or 100 for redirected output.
-pub fn ui_width(ui: UiState, fd: i32 = 2i32) -> u64 needs { std.sys.Stdio, std.sys.Tty } {
+pub fn ui_width(ui: UiState, fd: i32 = 2i32) -> u64 needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
     if ui.width_override > 0 {
         return ui.width_override
     }
@@ -763,7 +763,7 @@ priv fn ui_jsonl_tool(kind: str, c: Call) needs { std.sys.Stdio } {
 }
 
 /// Print the header line of a tool call.
-pub fn ui_call(mut ui: UiState, c: Call) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env } {
+pub fn ui_call(mut ui: UiState, c: Call) needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env, std.os.Libc } {
     if ui.jsonl {
         ui_jsonl_tool("tool_start", c)
         return
@@ -779,7 +779,7 @@ pub fn ui_call(mut ui: UiState, c: Call) needs { std.sys.Stdio, std.sys.Tty, std
 }
 
 /// Print a preview of a tool result.
-pub fn ui_result(mut ui: UiState, c: Call, res: str) needs { std.sys.Stdio, std.sys.Tty } {
+pub fn ui_result(mut ui: UiState, c: Call, res: str) needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
     if ui.jsonl {
         ui_jsonl_tool("tool_end", c)
         return
@@ -815,7 +815,7 @@ pub fn ui_usage(
     steps: u64,
     elapsed_ms: u64,
     context_limit: i64,
-) needs { std.sys.Stdio, std.sys.Tty } {
+) needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
     if ui.jsonl {
         ui_jsonl([
             ("type", j_str("usage")),
@@ -840,7 +840,7 @@ pub struct UiMdStream {
     pub reason_md: MdRenderer,
 }
 
-priv fn ui_md_stream_new(ui: UiState) -> UiMdStream needs { std.sys.Stdio, std.sys.Tty } {
+priv fn ui_md_stream_new(ui: UiState) -> UiMdStream needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
     UiMdStream {
         answer_md: md_new(ui_width(ui, 1i32), is_stdout_tty(ui), false),
         reason_md: md_new(ui_width(ui), is_stderr_tty(ui), true),

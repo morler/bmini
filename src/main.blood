@@ -398,6 +398,7 @@ priv fn run_interactive_entry(
     std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
+    std.os.Libc,
 } {
     interactive_entry(mut app, mut sess, mut history, resume)
 }
@@ -417,6 +418,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
     std.sys.Tty,
     std.sys.Net,
     std.tasks.Tasks,
+    std.os.Libc,
 } {
     // std.os.args() already excludes argv[0] on the native runtime. Accept a
     // Go-style argv[0] of "bmini" (or legacy "mini") too, for in-process
@@ -693,7 +695,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
 
 pub fn main() -> u8 {
     // Keep the existing pure-Blood TLS backend in one scope for the CLI.
-    provide { tls.Unaudited, http.Client.Host } {
+    provide { tls.Unaudited, http.Client.Host, std.os.Libc } {
         run_cli(std.os.args())
     }
 }
