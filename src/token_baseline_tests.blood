@@ -89,3 +89,126 @@ test "token baseline includes long tool history and summary" {
         let _ = dbg("fixture main and summary request bytes: ${main.len()}, ${summary.len()}")
     }
 }
+
+test "token baseline counts parallel subagents once in parent usage" {
+    let env = agent_t_env("/home/baseline-parallel")?
+    provide {
+        std.os.Libc, std.tasks.Tasks.Deterministic,
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
+    } {
+        let tool_calls: Vec<std.json.Value> = []
+        for i in 0..2 {
+            let call = parallel_test_call(i)
+            let fn_obj = j_obj([
+                ("name", j_str(call.name)),
+                ("arguments", j_str(call.args)),
+            ])
+            tool_calls.push(j_obj([
+                ("index", j_int(i.to_i64())),
+                ("id", j_str(call.id)),
+                ("type", j_str("function")),
+                ("function", fn_obj),
+            ]))
+        }
+        let response = j_obj([
+            ("choices", j_list([j_obj([("delta", j_obj([("tool_calls", j_list(move tool_calls))]))])])),
+            ("usage", j_obj([
+                ("prompt_tokens", j_int(10i64)),
+                ("completion_tokens", j_int(2i64)),
+            ])),
+        ])
+        AgentTSeqCtl.push(http.StubReply.Ok {
+            status: 200u16,
+            headers: http.ClientHeaders.new(),
+            body: std.bytes.of_str("data: ${j_encode(response)}\n\ndata: [DONE]\n\n"),
+        })
+        AgentTSeqCtl.push(agent_t_text_reply("child", 7i64, 2i64))
+        AgentTSeqCtl.push(agent_t_text_reply("child", 7i64, 2i64))
+        AgentTSeqCtl.push(agent_t_text_reply("done", 20i64, 4i64))
+        let app = AppState {
+            cfg: Config { provider: "local", base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+            ui: UiState { jsonl: true },
+        }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("run children"))])]
+        run_agent(mut app, mut mgr, mut history)?
+        assert history.len() == 5u64 && j_get_str(history[4], "content") == "done"
+        assert AgentTSeqCtl.remaining() == 0u64
+        assert http.ClientStubCtrl.request_count() == 4u64
+        assert app.stats.requests == 4i64 && app.stats.input == 44i64 && app.stats.output == 10i64
+        assert app.stats.input_reported == 4i64 && app.stats.cache_reported == 0i64
+        assert app.stats.last_input == 20i64
+        assert app.turn_subagent.requests == 2i64 && app.turn_subagent.input == 14i64
+        assert app.turn_subagent.output == 4i64 && app.turn_summary.requests == 0i64
+        let seen = false
+        for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+            let event = j_parse(line)?
+            if j_get_str(event, "type") != "usage" { continue }
+            assert !seen
+            seen = true
+            assert j_get_i64(event, "input") == 30i64 && j_get_i64(event, "first_input") == 10i64
+            let main = agent_t_obj_get(event, "main")
+            let subagent = agent_t_obj_get(event, "subagent")
+            let total = agent_t_obj_get(event, "total")
+            assert j_get_i64(main, "requests") == 2i64 && j_get_i64(main, "input") == 30i64
+            assert j_get_i64(subagent, "requests") == 2i64 && j_get_i64(subagent, "input") == 14i64
+            assert j_get_i64(total, "requests") == 4i64 && j_get_i64(total, "input") == 44i64
+            assert j_get_i64(total, "output") == 10i64 && j_get_i64(total, "input_reported") == 4i64
+        }
+        assert seen
+    }
+}
+
+test "token baseline retry attempts leave missing usage visible" {
+    let env = agent_t_env("/home/baseline-retry")?
+    provide {
+        std.os.Libc, std.tasks.Tasks.Deterministic,
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
+    } {
+        AgentTSeqCtl.push(agent_t_http_reply(500u16, "server error"))
+        let response = j_obj([
+            ("choices", j_list([j_obj([("delta", j_obj([("content", j_str("ok"))]))])])),
+            ("usage", j_obj([
+                ("prompt_tokens", j_int(17i64)),
+                ("completion_tokens", j_int(1i64)),
+                ("prompt_tokens_details", j_obj([("cached_tokens", j_int(0i64))])),
+            ])),
+        ])
+        AgentTSeqCtl.push(http.StubReply.Ok {
+            status: 200u16,
+            headers: http.ClientHeaders.new(),
+            body: std.bytes.of_str("data: ${j_encode(response)}\n\ndata: [DONE]\n\n"),
+        })
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+            ui: UiState { jsonl: true },
+        }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("answer ok"))])]
+        run_agent(mut app, mut mgr, mut history)?
+        assert http.ClientStubCtrl.request_count() == 2u64
+        assert std.sys.Clock.TestControl.reading() == 1_000_000_000u64
+        assert app.stats.requests == 2i64 && app.stats.input == 17i64 && app.stats.output == 1i64
+        assert app.stats.input_reported == 1i64 && app.stats.cache_reported == 1i64
+        assert app.stats.cached == 0i64 && app.stats.cached_input == 17i64 && app.stats.last_input == 17i64
+        let seen = false
+        for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+            let event = j_parse(line)?
+            if j_get_str(event, "type") != "usage" { continue }
+            assert !seen
+            seen = true
+            assert j_get_i64(event, "first_input") == 17i64
+            let total = agent_t_obj_get(event, "total")
+            assert j_get_i64(total, "requests") == 2i64 && j_get_i64(total, "input_reported") == 1i64
+            assert j_get_i64(total, "cache_reported") == 1i64 && j_get_i64(total, "cached") == 0i64
+            assert j_get_i64(total, "known_uncached_input") == 17i64
+        }
+        assert seen
+    }
+}
