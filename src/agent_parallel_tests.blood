@@ -6,20 +6,87 @@ priv fn parallel_test_call(i: u64) -> Call {
     ])) }
 }
 
+priv fn parallel_test_profile_call(i: u64, profile: str) -> Call {
+    Call { id: "$i", name: "agent", args: j_encode(j_obj([
+        ("prompt", j_str("child-$i profile-${profile}")),
+        ("read_only", j_bool(true)),
+        ("independent", j_bool(true)),
+        ("profile", j_str(profile)),
+    ])) }
+}
+
+priv fn parallel_test_profile_config() -> str {
+    r#"[par_a]
+url=http://a.test/v1
+key=key-a
+model=default-a
+
+[par_b]
+url=http://b.test/v1
+key=key-b
+model=default-b
+
+[profile.a]
+provider=par_a
+model=model-a
+effort=low
+use_for=First opinion
+
+[profile.b]
+provider=par_b
+model=model-b
+effort=none
+
+[profile.oauth]
+provider=codex
+model=oauth-model
+
+[profile.bad]
+provider=par_a
+model=model-a
+effort=invalid
+"#
+}
+
 test "only explicitly independent read-only agent batches are parallel" {
-    let a = parallel_test_call(0)
-    let b = parallel_test_call(1)
-    assert independent_agent_batch([a.clone(), b.clone()], "local")
-    assert !independent_agent_batch([a.clone()], "local")
-    assert !independent_agent_batch([a.clone(), b.clone()], "clinepass")
-    assert !independent_agent_batch([a.clone(), b.clone()], "codex")
-    for args in [r#"{"prompt":"x","read_only":true}"#, r#"{"prompt":"x","independent":true}"#,
-        r#"{"prompt":"x","read_only":false,"independent":true}"#,
-        r#"{"prompt":" ","read_only":true,"independent":true}"#,
-        r#"{"prompt":"x","read_only":true,"independent":"yes"}"#, "{"] {
-        assert !independent_agent_batch([a.clone(), Call { name: "agent", args: args.clone() }], "local")
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let a = parallel_test_call(0)
+        let b = parallel_test_call(1)
+        let local = Config { provider: "local" }
+        assert independent_agent_batch([a.clone(), b.clone()], local)
+        assert !independent_agent_batch([a.clone()], local)
+        assert !independent_agent_batch([a.clone(), b.clone()], Config { provider: "clinepass" })
+        assert !independent_agent_batch([a.clone(), b.clone()], Config { provider: "codex" })
+        for args in [r#"{"prompt":"x","read_only":true}"#, r#"{"prompt":"x","independent":true}"#,
+            r#"{"prompt":"x","read_only":false,"independent":true}"#,
+            r#"{"prompt":" ","read_only":true,"independent":true}"#,
+            r#"{"prompt":"x","read_only":true,"independent":"yes"}"#, "{"] {
+            assert !independent_agent_batch([a.clone(), Call { name: "agent", args: args.clone() }], local)
+        }
+        assert !independent_agent_batch([a.clone(), Call { name: "write", args: "{}" }], local)
     }
-    assert !independent_agent_batch([a.clone(), Call { name: "write", args: "{}" }], "local")
+}
+
+test "profile batch gate resolves each provider and validates profiles" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set("HOME", "/home/parallel-profiles")
+        agent_t_write(cfg_path(), parallel_test_profile_config())?
+        let base = Config { provider: "local", model: "main-model", effort: "high", key: "main-key" }
+        let a = parallel_test_profile_call(0, "a")
+        let b = parallel_test_profile_call(1, "b")
+        assert independent_agent_batch([a.clone(), b.clone()], base)
+        assert !independent_agent_batch([a.clone(), parallel_test_profile_call(1, "oauth")], base)
+        assert !independent_agent_batch([a.clone(), parallel_test_profile_call(1, "missing")], base)
+        assert !independent_agent_batch([a.clone(), parallel_test_profile_call(1, "bad")], base)
+        let writable = Call { name: "agent", args: j_encode(j_obj([
+            ("prompt", j_str("write")),
+            ("read_only", j_bool(false)),
+            ("independent", j_bool(true)),
+            ("profile", j_str("a")),
+        ])) }
+        assert !independent_agent_batch([a.clone(), writable], base)
+        assert base.provider == "local" && base.model == "main-model" && base.key == "main-key"
+    }
 }
 
 priv struct ParallelAgentProbe {
@@ -78,6 +145,20 @@ priv layer ParallelAgentClient(wait_cancel: bool): http.Client needs { http.Clie
             let name = "child-$i"
             if body.contains(name) { break name }
         } else { "unexpected" }
+        if body.contains("profile-a") {
+            assert req.url.starts_with("http://a.test/")
+            assert req.headers.get("Authorization") == .Some("Bearer key-a")
+            let root = std.json.Value.parse(body) ?? j_null()
+            assert j_get_str(root, "model") == "model-a"
+            assert j_get_str(root, "reasoning_effort") == "low"
+        }
+        if body.contains("profile-b") {
+            assert req.url.starts_with("http://b.test/")
+            assert req.headers.get("Authorization") == .Some("Bearer key-b")
+            let root = std.json.Value.parse(body) ?? j_null()
+            assert j_get_str(root, "model") == "model-b"
+            assert j_get_str(root, "reasoning_effort") == ""
+        }
         ParallelAgentObserve.begin()
         defer ParallelAgentObserve.finish(child)
         if wait_cancel {
@@ -127,6 +208,51 @@ test "independent agents overlap within the limit and return in call order" {
             assert out[i].usage.requests == 1
         }
         assert http.ClientStubCtrl.open_body_count() == 0
+    }
+}
+
+test "independent agents route each profile without changing parent config" {
+    provide {
+        std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
+        std.sys.Process.Test, std.tasks.PoolTasks,
+        http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(false),
+    } {
+        std.sys.Env.Test.set("HOME", "/home/parallel-profiles")
+        agent_t_write(cfg_path(), parallel_test_profile_config())?
+        let app = AppState { cfg: Config {
+            provider: "local",
+            base_url: "http://main.test/v1",
+            model: "main-model",
+            effort: "high",
+            key: "main-key",
+            session: "keep-session",
+        } }
+        let calls: Vec<Call> = [parallel_test_profile_call(0, "a"), parallel_test_profile_call(1, "b")]
+        let out = run_independent_agents(app, calls, .None)
+        assert out.len() == 2u64
+        assert out[0].text == "answer-0" && out[0].profile == "a"
+        assert out[1].text == "answer-1" && out[1].profile == "b"
+        assert app.cfg.provider == "local" && app.cfg.base_url == "http://main.test/v1"
+        assert app.cfg.model == "main-model" && app.cfg.effort == "high"
+        assert app.cfg.key == "main-key" && app.cfg.session == "keep-session"
+    }
+}
+
+test "independent profile failure does not cancel other calls" {
+    let stub = http.ClientStubConfig.empty().with_default_reply(agent_t_text_reply("survivor", 3i64, 1i64))
+    provide {
+        std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
+        std.sys.Process.Test, std.tasks.PoolTasks, http.Client.Stub(move stub),
+    } {
+        std.sys.Env.Test.set("HOME", "/home/parallel-profiles")
+        agent_t_write(cfg_path(), parallel_test_profile_config())?
+        let app = AppState { cfg: Config { provider: "local", model: "main-model", effort: "high" } }
+        let calls: Vec<Call> = [parallel_test_profile_call(0, "a"), parallel_test_profile_call(1, "bad")]
+        let out = run_independent_agents(app, calls, .None)
+        assert out.len() == 2u64
+        assert out[0].text == "survivor" && out[0].profile == "a"
+        assert out[1].text.starts_with("error: invalid effort") && out[1].profile == "bad"
+        assert http.ClientStubCtrl.request_count() == 1u64
     }
 }
 

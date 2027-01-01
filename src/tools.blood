@@ -214,6 +214,7 @@ pub fn builtin_tools() -> Vec<ToolDef> {
             param("prompt", "string", "self-contained task for the subagent", true),
             param("read_only", "boolean", "restrict subagent to read-only tools (default false)", false),
             param("independent", "boolean", "can run concurrently with other independent read-only tasks in this batch", false),
+            param("profile", "string", "named model profile from a [profile.<name>] config section", false),
         ],
         read_only: false,
     })
@@ -249,6 +250,46 @@ pub fn offered_tools(code_mode: bool, mcp_tools: Vec<McpToolMeta>) -> Vec<ToolDe
     if !code_mode {
         for m in mcp_tools {
             out.push(mcp_tool_def(m))
+        }
+    }
+    out
+}
+
+priv fn agent_profile_suffix(profiles: Vec<ModelProfile>) -> str {
+    let desc = ""
+    if profiles.is_empty() {
+        return desc
+    }
+    desc.push("; available profiles: ")
+    for i in 0..profiles.len() {
+        let p = profiles.get_cloned(i) ?? ModelProfile {}
+        if i > 0u64 { desc.push(", ") }
+        desc.push(p.name)
+        desc.push(" (")
+        desc.push(p.provider)
+        if !p.model.is_empty() {
+            desc.push("/")
+            desc.push(p.model)
+        }
+        desc.push(")")
+        if !p.use_for.is_empty() {
+            desc.push(": ")
+            desc.push(p.use_for)
+        }
+    }
+    desc
+}
+
+pub fn offered_tools_with_profiles(code_mode: bool, mcp_tools: Vec<McpToolMeta>, profiles: Vec<ModelProfile>) -> Vec<ToolDef> {
+    let suffix = agent_profile_suffix(profiles)
+    let out: Vec<ToolDef> = []
+    for t in move offered_tools(code_mode, mcp_tools) {
+        if t.name == "agent" {
+            let tagged = t.clone()
+            tagged.desc.push(suffix)
+            out.push(tagged)
+        } else {
+            out.push(t)
         }
     }
     out

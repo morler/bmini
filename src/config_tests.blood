@@ -93,6 +93,83 @@ priv fn cfg_test_set_thinking_err(mut cfg: Config, level: str, allowed_levels: V
     }
 }
 
+priv fn cfg_test_profile_err(name: str, base: Config) -> MiniError needs { std.sys.Env, std.sys.Fs } {
+    try {
+        let _ = resolve_model_profile(name, base)?
+        MiniError.Message { msg: "" }
+    } catch {
+        e => e
+    }
+}
+
+// ============================================================================
+// Model profiles
+// ============================================================================
+
+test "model profile parsing is separate from providers" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write("[local]\nurl=http://local.test/v1\nkey=local-key\nmodel=provider-model\n\n[profile.reviewer]\nprovider=local\nmodel=review-model\neffort=none\nuse_for=Read-only review\n\n[profile.inherit]\nprovider=local\n")?
+        let d = cfg_read_file()
+        assert d.profiles.len() == 2u64
+        assert !d.sections.contains("profile.reviewer")
+        let profiles = model_profiles()
+        assert profiles.len() == 2u64
+        assert profiles[0].name == "inherit" && profiles[1].name == "reviewer"
+        assert profiles[1].provider == "local"
+        assert profiles[1].model == "review-model"
+        assert profiles[1].effort == "none"
+        assert profiles[1].use_for == "Read-only review"
+        for p in providers() {
+            assert !p.name.starts_with("profile.")
+        }
+    }
+}
+
+test "model profile resolution isolates config and applies fallbacks" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write("[local]\nurl=http://local.test/v1\nkey=local-key\nmodel=provider-model\n\n[profile.reviewer]\nprovider=local\nmodel=review-model\neffort=none\n\n[profile.inherit]\nprovider=local\n")?
+        let base = Config {
+            provider: "opencode",
+            base_url: "http://main.test/v1",
+            model: "main-model",
+            effort: "high",
+            key: "main-key",
+            session: "keep-session",
+        }
+        let reviewed = resolve_model_profile("reviewer", base)?
+        assert reviewed.provider == "local"
+        assert reviewed.base_url == "http://local.test/v1"
+        assert reviewed.model == "review-model"
+        assert reviewed.effort == "off"
+        assert reviewed.key == "local-key"
+        assert reviewed.session == "keep-session"
+        let inherited = resolve_model_profile("inherit", base)?
+        assert inherited.model == "provider-model"
+        assert inherited.effort == "high"
+        assert base.provider == "opencode" && base.base_url == "http://main.test/v1"
+        assert base.model == "main-model" && base.key == "main-key"
+    }
+}
+
+test "model profile resolution rejects invalid references before requests" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let td = cfg_test_setup()?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        cfg_test_write("[local]\nurl=http://local.test/v1\n\n[empty]\nurl=http://empty.test/v1\n\n[profile.bad_provider]\nprovider=missing\nmodel=m\n\n[profile.bad_effort]\nprovider=local\nmodel=m\neffort=extreme\n\n[profile.no_model]\nprovider=empty\n\n[profile.no_key]\nprovider=openrouter\nmodel=m\n\n[profile.bad_field]\nprovider=local\nmodel=m\nkey=must-not-be-used\n")?
+        let base = Config { effort: "high" }
+        assert cfg_test_profile_err("missing", base).text().contains("unknown model profile")
+        assert cfg_test_profile_err("bad_provider", base).text().contains("unknown provider")
+        assert cfg_test_profile_err("bad_effort", base).text().contains("invalid effort")
+        assert cfg_test_profile_err("no_model", base).text().contains("has no model")
+        assert cfg_test_is_no_key(cfg_test_profile_err("no_key", base))
+        assert cfg_test_profile_err("bad_field", base).text().contains("unknown field \"key\"")
+    }
+}
+
 // ============================================================================
 // Load config precedence
 // ============================================================================

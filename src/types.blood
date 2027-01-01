@@ -44,6 +44,16 @@ pub struct Config {
 }
 
 @derive(Eq)
+pub struct ModelProfile {
+    pub name: str = "",
+    pub provider: str = "",
+    pub model: str = "",
+    pub effort: str = "",
+    pub use_for: str = "",
+    pub parse_error: str = "",
+}
+
+@derive(Eq)
 pub struct CfgSection {
     pub url: str = "",
     pub key: str = "",
@@ -53,6 +63,7 @@ pub struct CfgSection {
 pub struct CfgData {
     pub settings: Map<str, str> = Map.new(),
     pub sections: Map<str, CfgSection> = Map.new(),
+    pub profiles: Map<str, ModelProfile> = Map.new(),
 }
 
 @derive(Eq)

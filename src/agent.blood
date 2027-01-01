@@ -748,6 +748,13 @@ pub fn run_subagent(
     }
 }
 
+priv fn resolve_agent_model_profile(name: str, base: Config, cache: Map<str, Vec<ModelInfo>>) -> Config needs { std.sys.Env, std.sys.Fs } fails { MiniError } {
+    let next = resolve_model_profile(name, base)?
+    let levels = model_cached_levels(next, cache)
+    let _ = think_clamp_with(mut next, levels)
+    next
+}
+
 // tool_agent runs an isolated single-turn subagent with fresh history and returns
 // its final answer.
 pub fn tool_agent(
@@ -768,7 +775,22 @@ pub fn tool_agent(
         fail err_msg("prompt is required")
     }
     let read_only = j_get_bool(args, "read_only")
-    run_subagent(mut app, mut mcp, prompt, read_only, approve)?
+    let profile = j_get_str(args, "profile").trim()
+    if profile.is_empty() {
+        return run_subagent(mut app, mut mcp, prompt, read_only, approve)?
+    }
+    let saved = app.cfg.clone()
+    app.cfg = resolve_agent_model_profile(profile, app.cfg, app.model_cache)?
+    let res: Result<str, MiniError> = try {
+        Result.Ok(run_subagent(mut app, mut mcp, prompt, read_only, approve)?)
+    } catch {
+        e => Result.Err(e),
+    }
+    app.cfg = saved
+    match res {
+        .Ok(text) => "[profile: ${profile}]\n${text}",
+        .Err(e) => fail e,
+    }
 }
 
 // ============================================================================
@@ -964,7 +986,7 @@ priv fn agent_stream_step(
         let tool_defs = if goal_mode {
             offered_tools(false, []).filter { tool => goal_tool_allowed(tool.name) }
         } else {
-            offered_tools(app.code_mode, tool_metas)
+            offered_tools_with_profiles(app.code_mode, tool_metas, model_profiles())
         }
         let stream_res: Result<StreamResult, MiniError> = try {
             Result.Ok(stream_chat_metered(
@@ -1182,17 +1204,19 @@ priv fn agent_run_body(
         for _i in 0..calls.len() {
             results.push("")
         }
-        if !goal_mode && !app.confirm_tools && independent_agent_batch(calls, app.cfg.provider) {
+        if !goal_mode && !app.confirm_tools && independent_agent_batch(calls, app.cfg) {
             for c in calls { ui_call(mut app.ui, c) }
             let outcomes = run_independent_agents(app, calls, cancel_token)
             for i in 0..calls.len() {
                 app.turn_subagent.add_counts(outcomes[i].usage)
                 app.stats.add_counts(outcomes[i].usage)
+                let profile = outcomes[i].profile.clone()
                 let text = outcomes[i].text
+                let labelled = if profile.is_empty() { text.clone() } else { "[profile: ${profile}]\n${text}" }
                 results[i] = if agent_cancelled(cancelled) && text != "[interrupted by the user]" {
-                    save_cut(interrupted(text), 30000u64)
+                    save_cut(interrupted(labelled), 30000u64)
                 } else {
-                    save_cut(text, 30000u64)
+                    save_cut(labelled, 30000u64)
                 }
                 ui_result(mut app.ui, calls[i], results[i])
             }

@@ -1,13 +1,14 @@
 ---
 id: 38
 title: 为 bmini 添加多模型调用机制
-status: in-progress
+status: closed
 priority: medium
 labels:
     - feature
 created: "2027-01-01"
 updated: "2027-01-01"
-change: xnvlrrorzvuxyzkxsvpvorpmztrwyuvk
+closed: "2027-01-01"
+change: uplusonklvpqqutyznurqzxpsqryqvnq
 ---
 
 参考 ../../go/qit 的 profiles + subagent_profiles。先评估可行性并确认语义：A）主代理与子代理按 profile 路由到不同模型；B）同请求并行调用多个模型并仲裁。当前只调研讨论，不修改代码。已有 src/agent_parallel.blood 可复用并发与取消基础。
@@ -58,3 +59,11 @@ change: xnvlrrorzvuxyzkxsvpvorpmztrwyuvk
 - B：同一个用户请求自动扇出到多个模型，并由系统自动仲裁。
 
 当前仅记录调研与方案，未修改业务代码；实施范围等待确认。
+
+## Note 2027-01-01
+
+用户确认实施 A：命名 model profile + agent profile 路由，支持多个只读 independent 子代理并行比较；不做自动仲裁、主历史混流或并行写。
+
+## Note 2027-01-01
+
+已实施 A：`[profile.<name>]` 配置、agent profile 路由、主配置隔离、effort 缓存夹取、按解析 provider 的只读并行门禁和 profile 报告标识。验证：blood check、blood lint（0 findings）、blood test（427 passed）、blood build、./bmini -version 均通过；独立审查无阻断项，相关重要发现已修复并回归。未接真实 provider 或真实 OAuth 验证。

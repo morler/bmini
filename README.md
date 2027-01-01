@@ -135,6 +135,26 @@ the default. The legacy `~/.config/mini/config` is still read when no
 
 A `[provider]` section has `url`, `key` and `model`. Built-in providers are
 below; any other section with a `url` is a custom OpenAI-compatible provider.
+
+Named `[profile.<name>]` sections define model routes for the `agent` tool:
+
+    [profile.reviewer]
+    provider=openrouter
+    model=<review-model-id>
+    effort=high
+    use_for=Read-only code review
+
+Profile names use lowercase letters, digits, `-` and `_`. Only `provider`,
+`model`, `effort` and `use_for` are accepted; an unknown field rejects that
+profile before a request. `provider` is required. `model` falls back to the
+provider section's model and then the provider default; an empty `effort`
+inherits the main agent's effort and is clamped to cached model levels when
+available. `use_for` is optional and appears in the agent tool description.
+Base URLs and credentials still come from the selected provider; in particular,
+`key` and `url` belong in the provider section, not the profile. Pass
+`profile: "reviewer"` to route that subagent without changing the main agent's
+configuration.
+
 `/login` signs in via OAuth (storing tokens in `~/.config/bmini/auth.json`) or
 saves an API key into the config file; `/logout` removes the stored credentials.
 The legacy `~/.config/mini/auth.json` is still read when no new file exists.
@@ -202,7 +222,7 @@ and drops those flag overrides.
 | `glob` | `pattern*`, `[path]` | find files matching a glob pattern (uses `bgrep`, then `rg`, then pure Blood) |
 | `search` | `query*` | web search (DuckDuckGo) |
 | `fetch` | `url*` | fetch a URL as readable text |
-| `agent` | `prompt*`, `[read_only]`, `[independent]` | run an isolated single-turn subagent and return its final answer |
+| `agent` | `prompt*`, `[read_only]`, `[independent]`, `[profile]` | run an isolated single-turn subagent and return its final answer |
 | `code` | `script*`, `[timeout]` | run a bash script (codemode) |
 
 Start an interactive session with `--confirm` to require one-time approval for
@@ -220,7 +240,12 @@ A batch of two or more `agent` calls can run up to three subagents at once
 when every call sets both `read_only: true` and `independent: true`. Only
 mark tasks independent if none needs another task’s result. Results are
 returned in call order. Mixed batches, writable subagents, and providers
-that can refresh OAuth credentials (including ClinePass) stay serial.
+that can refresh OAuth credentials (including ClinePass) stay serial. Profile
+eligibility is checked against each call's resolved provider. Different profiles
+can therefore compare multiple read-only independent reports in one batch;
+reports are labelled with their profile and returned to the main model for
+synthesis. bmini does not vote, arbitrate, mix assistant streams, or run parallel
+writers.
 
 The built-in `search` and `fetch` tools use `http_proxy`/`HTTP_PROXY` or
 `https_proxy`/`HTTPS_PROXY` for the matching URL scheme, falling back to

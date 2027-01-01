@@ -67,11 +67,21 @@ pub fn cfg_read_file() -> CfgData needs { std.sys.Env, std.sys.Fs } {
     }
     let in_sec = false
     let cur = ""
+    let cur_profile = ""
     for line in std.text.split(raw, "\n") {
         if cfg_header_name(line) is .Some(name) {
             in_sec = true
             cur = ""
-            if prov_valid_name(name) {
+            cur_profile = ""
+            if name.starts_with("profile.") {
+                let profile_name: str = name[8..name.len()]
+                if prov_valid_name(profile_name) {
+                    cur_profile = profile_name.clone()
+                    if !d.profiles.contains(profile_name) {
+                        d.profiles.insert(profile_name.clone(), ModelProfile { name: profile_name.clone() })
+                    }
+                }
+            } else if prov_valid_name(name) {
                 cur = name.clone()
                 if !d.sections.contains(name) {
                     d.sections.insert(name, CfgSection {})
@@ -82,6 +92,22 @@ pub fn cfg_read_file() -> CfgData needs { std.sys.Env, std.sys.Fs } {
         if !in_sec {
             if cfg_top_kv(line) is .Some(kv) {
                 d.settings.insert(kv.0, kv.1)
+            }
+        } else if cur_profile != "" {
+            if cfg_section_kv(line) is .Some(kv) {
+                let profile: ModelProfile = d.profiles.get_cloned(cur_profile) ?? ModelProfile {}
+                if kv.0 == "provider" {
+                    profile.provider = kv.1
+                } else if kv.0 == "model" {
+                    profile.model = kv.1
+                } else if kv.0 == "effort" {
+                    profile.effort = kv.1
+                } else if kv.0 == "use_for" {
+                    profile.use_for = kv.1
+                } else if profile.parse_error.is_empty() {
+                    profile.parse_error = "unknown field \"${kv.0}\" for model profile \"${cur_profile}\""
+                }
+                d.profiles.insert(cur_profile.clone(), profile)
             }
         } else if cur != "" {
             if cfg_section_kv(line) is .Some(kv) {
@@ -98,6 +124,24 @@ pub fn cfg_read_file() -> CfgData needs { std.sys.Env, std.sys.Fs } {
         }
     }
     d
+}
+
+// model_profiles lists named model profiles in deterministic name order.
+pub fn model_profiles() -> Vec<ModelProfile> needs { std.sys.Env, std.sys.Fs } {
+    let d = cfg_read_file()
+    let names: Vec<str> = []
+    let keys = d.profiles.keys_view()
+    for i in 0..keys.len() {
+        names.push(keys[i].clone())
+    }
+    names.sort()
+    let out: Vec<ModelProfile> = Vec.with_capacity(names.len())
+    for name in move names {
+        if d.profiles.get_cloned(name) is .Some(profile) {
+            out.push(profile)
+        }
+    }
+    out
 }
 
 // read_settings parses the NAME=value lines before the first section of the config.
@@ -429,6 +473,45 @@ pub fn prov_no_key_err(p: Provider) -> MiniError {
         name = "BMINI_API_KEY"
     }
     err_no_key("no API key for ${p.name}: run bmini and use /login, or set ${name}")
+}
+
+// resolve_model_profile returns an isolated config for a named model profile.
+// OAuth and ClinePass authentication remain deferred to agent_auth_cfg.
+pub fn resolve_model_profile(name: str, base: Config) -> Config needs { std.sys.Env, std.sys.Fs } fails { MiniError } {
+    let d = cfg_read_file()
+    let profile: ModelProfile = match d.profiles.get_cloned(name) {
+        .Some(found) => found,
+        .None => fail err_msg("unknown model profile \"${name}\""),
+    }
+    if !profile.parse_error.is_empty() {
+        fail err_msg(profile.parse_error)
+    }
+    let prov: Provider = match find_provider(profile.provider) {
+        .Some(found) => found,
+        .None => fail err_msg("unknown provider \"${profile.provider}\" for model profile \"${name}\""),
+    }
+    let next = base.clone()
+    next.provider = prov.name.clone()
+    next.base_url = prov.url.clone()
+    next.model = profile.model.clone()
+    if next.model.is_empty() {
+        next.model = prov.model.clone()
+    }
+    if next.model.is_empty() {
+        next.model = model_default(prov.name)
+    }
+    if next.model.is_empty() {
+        fail err_msg("model profile \"${name}\" has no model")
+    }
+    next.effort = if profile.effort.is_empty() { base.effort.clone() } else { think_normalize(profile.effort) }
+    if !think_is_level(next.effort) {
+        fail err_msg("invalid effort \"${next.effort}\" for model profile \"${name}\"")
+    }
+    next.key = provider_key_with(prov, .None)
+    if prov.needs_key && next.key.is_empty() && !prov.oauth && prov.name != "clinepass" {
+        fail prov_no_key_err(prov)
+    }
+    next
 }
 
 // ============================================================================

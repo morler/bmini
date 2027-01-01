@@ -87,6 +87,11 @@ test "TestCheckArgs" {
     assert check_args(edit, j_obj([("path", j_str("p")), ("old", j_str("o")), ("new", j_str("n")), ("all", j_str("yes"))]))
         == "parameter \"all\" of edit must be a boolean"
     assert check_args(write, j_obj([("path", j_str("p")), ("content", j_str(""))])) == ""
+    let agent = tool_or_fail("agent")?
+    assert check_args(agent, j_obj([("prompt", j_str("review")), ("profile", j_str("reviewer"))])) == ""
+    assert check_args(agent, j_obj([("prompt", j_str("review")), ("profile", j_int(1))]))
+        == "parameter \"profile\" of agent must be a string"
+    assert param_list(agent) == "prompt, [read_only], [independent], [profile]"
     let missing_write = check_args(write, j_obj([("path", j_str("p"))]))
     assert missing_write.contains("missing required parameter \"content\"")
     assert check_args(edit, j_obj([("path", j_str("p")), ("old", j_str("o")), ("new", j_str(""))])) == ""
@@ -127,6 +132,24 @@ test "TestToolDefinitions" {
     assert found.name == "mcp_demo_echo" && check_args(found, j_obj([("anything", j_int(1))])) == ""
     let coded_mcp = offered_tools(true, mcp)
     assert coded_mcp.len() == 1u64 && coded_mcp[0].name == "code"
+
+    let profiled = offered_tools_with_profiles(false, empty_mcp(), [ModelProfile {
+        name: "reviewer",
+        provider: "local",
+        model: "review-model",
+        effort: "high",
+        use_for: "Read-only review",
+    }])
+    for t in profiled {
+        if t.name == "agent" {
+            assert t.desc.contains("reviewer (local/review-model): Read-only review")
+        }
+    }
+    let plain = offered_tools(false, empty_mcp())
+    let unprofiled = offered_tools_with_profiles(false, empty_mcp(), [])
+    for i in 0..plain.len() {
+        assert unprofiled[i].desc == plain[i].desc
+    }
 }
 
 // ============================================================================

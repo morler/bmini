@@ -5,10 +5,15 @@ priv const INDEPENDENT_AGENT_LIMIT: u64 = 3
 priv struct IndependentAgentResult {
     priv text: str = "[interrupted by the user]"
     priv usage: Usage = Usage {}
+    priv profile: str = ""
 }
 
-priv fn independent_agent_batch(calls: Vec<Call>, provider: str) -> bool {
-    if calls.len() < 2 || provider == "clinepass" || (prov_builtin(provider) ?? Provider {}).oauth {
+priv fn independent_provider_allowed(provider: str) -> bool {
+    provider != "clinepass" && !(prov_builtin(provider) ?? Provider {}).oauth
+}
+
+priv fn independent_agent_batch(calls: Vec<Call>, base: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if calls.len() < 2 {
         return false
     }
     let agent = find_tool_def("agent", []) ?? ToolDef {}
@@ -19,6 +24,20 @@ priv fn independent_agent_batch(calls: Vec<Call>, provider: str) -> bool {
             || !j_get_bool(args, "read_only") || !j_get_bool(args, "independent") {
             return false
         }
+        let profile = j_get_str(args, "profile").trim()
+        if profile.is_empty() {
+            if !independent_provider_allowed(base.provider) { return false }
+        } else {
+            let cfg: Config = try {
+                resolve_model_profile(profile, base)?
+            } catch {
+                MiniError.NoKey { .. } => return false,
+                MiniError.Message { .. } => return false,
+                MiniError.Cancelled => return false,
+                MiniError.Exit { .. } => return false,
+            }
+            if !independent_provider_allowed(cfg.provider) { return false }
+        }
     }
     true
 }
@@ -26,27 +45,36 @@ priv fn independent_agent_batch(calls: Vec<Call>, provider: str) -> bool {
 priv fn independent_agent(env: std.sys.EnvMap, app: AppState, c: Call) -> IndependentAgentResult needs {
     http.Client, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random,
 } {
-    if std.tasks.scope_cancelled() { return IndependentAgentResult {} }
     let args = std.json.Value.parse(c.args) ?? j_null()
     let prompt = j_get_str(args, "prompt").trim()
-    let local = AppState {
-        cfg: app.cfg.clone(),
-        code_mode: app.code_mode,
-        active_skills: app.active_skills.clone(),
-        system_prompt_cache: app.system_prompt_cache.clone(),
-    }
+    let profile = j_get_str(args, "profile").trim()
+    if std.tasks.scope_cancelled() { return IndependentAgentResult { profile: profile.clone() } }
     let mgr = McpManager {}
     defer mcp_close_all(move mgr)
     let usage = Usage {}
     let text = try {
         provide { std.sys.Env.Fixed(env.clone()) } {
+            let cfg = app.cfg.clone()
+            if !profile.is_empty() {
+                cfg = resolve_agent_model_profile(profile, cfg, app.model_cache)?
+            }
+            let local = AppState {
+                cfg: cfg,
+                code_mode: app.code_mode,
+                active_skills: app.active_skills.clone(),
+                system_prompt_cache: app.system_prompt_cache.clone(),
+            }
             run_subagent_core(mut local, mut mgr, prompt, true, mut usage, true, |_| { ToolApproval.Deny })?
         }
     } catch {
         MiniError.Cancelled => "[interrupted by the user]",
         e => "error: ${e.text()}",
     }
-    IndependentAgentResult { text: if text.is_empty() { "(no output)" } else { text.clone() }, usage }
+    IndependentAgentResult {
+        text: if text.is_empty() { "(no output)" } else { text.clone() },
+        usage,
+        profile: profile.clone(),
+    }
 }
 
 priv fn run_independent_agents(app: AppState, calls: Vec<Call>, cancel: Option<std.tasks.CancelToken>) -> Vec<IndependentAgentResult> needs {

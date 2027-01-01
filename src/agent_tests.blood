@@ -1582,6 +1582,7 @@ test "TestSubagentReadOnlyAndIsolation" {
         std.sys.Process.Test,
         std.sys.Stdio.Capture,
     } {
+        agent_t_write(cfg_path(), "[profile_provider]\nurl=http://profile.test/v1\nkey=profile-key\nmodel=default-profile\n\n[profile.reader]\nprovider=profile_provider\nmodel=profile-model\neffort=high\nuse_for=Read-only review\n")?
         agent_t_write("/work/secret.txt", "42\n")?
         let read_args = j_encode(j_obj([("path", j_str("/work/secret.txt"))]))
         AgentTSeqCtl.push(agent_t_tool_reply("r1", "read", read_args, 6i64, 2i64))
@@ -1591,6 +1592,10 @@ test "TestSubagentReadOnlyAndIsolation" {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
             stats: Usage { last_input: 77i64 },
         }
+        app.model_cache.insert("profile_provider|http://profile.test/v1", [ModelInfo {
+            id: "profile-model",
+            levels: ["low", "medium"],
+        }])
         let mgr = McpManager {}
         let res: Result<str, MiniError> = try {
             Result.Ok(run_subagent(mut app, mut mgr, "read secret.txt", true, |_| { ToolApproval.Deny })?)
@@ -1650,6 +1655,54 @@ test "TestSubagentReadOnlyAndIsolation" {
         assert got == "via agent tool"
         assert http.ClientStubCtrl.request_count() == 4u64
         assert app.stats.last_input == 77i64
+
+        AgentTSeqCtl.push(agent_t_text_reply("via profile", 11i64, 5i64))
+        let profile_call = Call { id: "a2", name: "agent", args: j_encode(j_obj([
+            ("prompt", j_str("read secret.txt")),
+            ("read_only", j_bool(true)),
+            ("profile", j_str("reader")),
+        ])) }
+        let mgr3 = McpManager {}
+        let profiled = run_call(mut app, mut mgr3, profile_call, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny })
+        mcp_close_all(move mgr3)
+        assert profiled == "[profile: reader]\nvia profile"
+        assert http.ClientStubCtrl.request_count() == 5u64
+        assert app.cfg.provider == "opencode" && app.cfg.base_url == "http://local.test"
+        assert app.cfg.model == "m" && app.cfg.effort == "off" && app.cfg.key == "k"
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs[4].url.starts_with("http://profile.test/")
+        assert reqs[4].headers.get("Authorization") == .Some("Bearer profile-key")
+        let profile_root = j_parse(agent_t_req_body(reqs[4]))?
+        assert j_get_str(profile_root, "model") == "profile-model"
+        assert j_get_str(profile_root, "reasoning_effort") == "medium"
+        let profile_tools = agent_t_obj_get(profile_root, "tools")
+        for i in 0..profile_tools.len() {
+            let fnv = agent_t_obj_get(agent_t_arr_get(profile_tools, i), "function")
+            let name = j_get_str(fnv, "name")
+            assert name != "bash" && name != "write" && name != "edit" && name != "agent"
+        }
+
+        AgentTSeqCtl.push(agent_t_http_reply(500u16, "profile failure"))
+        let mgr5 = McpManager {}
+        let failed = run_call(mut app, mut mgr5, profile_call.clone(), CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny })
+        mcp_close_all(move mgr5)
+        assert failed.contains("HTTP 500")
+        let failed_requests = http.ClientStubCtrl.request_count()
+        assert failed_requests > 5u64
+        assert app.cfg.provider == "opencode" && app.cfg.base_url == "http://local.test"
+        assert app.cfg.model == "m" && app.cfg.effort == "off" && app.cfg.key == "k"
+
+        let unknown_call = Call { id: "a3", name: "agent", args: j_encode(j_obj([
+            ("prompt", j_str("read secret.txt")),
+            ("read_only", j_bool(true)),
+            ("profile", j_str("missing")),
+        ])) }
+        let mgr4 = McpManager {}
+        let unknown = run_call(mut app, mut mgr4, unknown_call, CallFlags { allow_subagent: true, spill: true }, |_| { ToolApproval.Deny })
+        mcp_close_all(move mgr4)
+        assert unknown.contains("unknown model profile \"missing\"")
+        assert http.ClientStubCtrl.request_count() == failed_requests
+        assert app.cfg.model == "m" && app.cfg.key == "k"
     }
 }
 
