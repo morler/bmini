@@ -124,6 +124,7 @@ test "independent agents overlap within the limit and return in call order" {
         for i in 0..out.len() {
             assert out[i].text == "answer-$i"
             assert out[i].usage.input == i.to_i64() + 1
+            assert out[i].usage.requests == 1
         }
         assert http.ClientStubCtrl.open_body_count() == 0
     }

@@ -545,6 +545,10 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
     let history: Vec<std.json.Value> = []
     if flags.cont && !flags.resume {
         history = load_latest_session(mut sess)
+        // load_latest_session put the saved cumulative usage in sess.usage;
+        // carry it into app.stats so one-shot and later interactive saves
+        // accumulate on top of it instead of overwriting it with zero.
+        app.stats = sess.usage
     }
 
     let cfg = Config {}

@@ -81,6 +81,22 @@ test "parse stream tool calls and usage" {
     assert result.usage.output == 92
     assert result.usage.cached == 40
     assert result.usage.last_input == 315
+    assert result.usage.input_reported == 1 && result.usage.cache_reported == 1
+    assert result.usage.cached_input == 315
+}
+
+test "cache coverage distinguishes missing invalid and explicit zero" {
+    for cache in ["{}", r#"{"cached_tokens":null}"#, r#"{"cached_tokens":-1}"#, r#"{"cached_tokens":13}"#, r#"{"cached_tokens":0}"#] {
+        let covered = if cache.ends_with(":0}") { 1i64 } else { 0i64 }
+        let chat = "data: {\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2,\"prompt_tokens_details\":$cache}}\n\ndata: {\"usage\":{}}\n\ndata: [DONE]\n\n"
+        let responses = "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":2,\"input_tokens_details\":$cache}}}\n\n"
+        let a = parse_stream_sse(chat, api_test_noop, api_test_noop)?
+        let b = parse_responses_stream_sse(responses, api_test_noop, api_test_noop)?
+        for u in [a.usage, b.usage] {
+            assert u.input_reported == 1 && u.input == 12 && u.output == 2
+            assert u.cache_reported == covered && u.cached_input == 12 * covered && u.cached == 0
+        }
+    }
 }
 
 test "parse stream length finish drops tool calls but keeps text" {
@@ -959,9 +975,10 @@ test "stream retryable status retries then succeeds" {
             model: "m",
             effort: "off",
         }
+        let requests: i64 = 0
         let err_text: str = try {
             // All four attempts see the 500 route; the error names the clipped HTTP status.
-            let _ = stream_chat_with_tools(cfg, "", "sys", [], [], api_test_noop, api_test_noop)?
+            let _ = stream_chat_metered(cfg, "", "sys", [], [], api_test_noop, api_test_noop, || -> bool { false }, mut requests)?
             ""
         } catch {
             err => err.text()
@@ -969,6 +986,7 @@ test "stream retryable status retries then succeeds" {
         assert err_text.contains("500")
         assert err_text.contains("server error")
         assert http.ClientStubCtrl.request_count() == 4u64
+        assert requests == 4i64
         // Three retry sleeps of 1s, 2s, 4s against Clock.Test.
         assert std.sys.Clock.TestControl.reading() == 7_000_000_000u64
         assert http.ClientStubCtrl.open_body_count() == 0u64

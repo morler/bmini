@@ -102,9 +102,16 @@ is the prompt; `-r` with `-p` or piped input is an error (exit status 2).
 
 For one-shot runs, add `--jsonl` to stream JSON lines on stdout. Events are
 `text_delta` (`delta`), `tool_start` and `tool_end` (`id` and `name`), and `usage`
-(`input`, `cached`, `output` and `steps`). Tool arguments, tool results, and model
-reasoning are not included. Diagnostics still go to stderr. This does not
-change session exports.
+(`input`, `cached`, `output` and `steps` describe the main loop and keep
+their existing meanings). The same `usage` event includes `first_input`
+(null if the first main response did not report input), `elapsed_ms`, and
+`main`, `subagent`, `summary`, and `total` breakdowns. Each breakdown reports
+input, cached and output tokens, model HTTP attempts (including retries), and
+how many requests reported input or cache usage (`input_reported`, `cache_reported`).
+`known_uncached_input` counts only the uncached part of inputs with a known cache
+count. A missing cache count is not a cache miss; compare coverage before
+comparing costs. Tool arguments, tool results, and model reasoning are not
+included. Diagnostics still go to stderr. This does not change session exports.
 
 ## Configuration
 
@@ -280,8 +287,9 @@ working directory is shown relative to it (`lib/tags.py`), a path elsewhere
 under your home starts with `~/`, and a leading `cd <working directory> && ` of
 a `bash` or `code` script is left out. The preview of an `edit` is a line diff:
 only the changed lines, removed ones in red with `-`, added ones in green with
-`+`, and one line of dim context around them. The footer sums up steps, tokens,
-cached tokens, context usage percentage (`ctx XX%`, warning near auto-compact) and time.
+`+`, and one line of dim context around them. The footer shows main-loop steps,
+combined tokens (including subagents and automatic summaries), cached tokens,
+main context usage (`ctx XX%`, warning near auto-compact), and time.
 
 ## Keys (interactive editor)
 

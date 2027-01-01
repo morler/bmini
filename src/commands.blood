@@ -1845,7 +1845,11 @@ pub fn cmd_exec(
         return CmdOutcome.Handled
     }
     if canon == "/fork" {
-        return cmd_fork(mut sess, mut input, mut history)
+        let outcome = cmd_fork(mut sess, mut input, mut history)
+        if outcome is .NextPrompt { .. } {
+            app.stats = sess.usage
+        }
+        return outcome
     }
     if canon == "/clone" {
         cmd_clone(mut sess, history)

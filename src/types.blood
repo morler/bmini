@@ -98,12 +98,24 @@ pub struct Usage {
     pub output: i64 = 0,
     pub cached: i64 = 0,
     pub last_input: i64 = 0,
+    pub requests: i64 = 0,
+    pub input_reported: i64 = 0,
+    pub cache_reported: i64 = 0,
+    pub cached_input: i64 = 0,
 }
 
-pub fn Usage.add(mut u: Usage, v: Usage) {
+pub fn Usage.add_counts(mut u: Usage, v: Usage) {
     u.input += v.input
     u.output += v.output
     u.cached += v.cached
+    u.requests += v.requests
+    u.input_reported += v.input_reported
+    u.cache_reported += v.cache_reported
+    u.cached_input += v.cached_input
+}
+
+pub fn Usage.add(mut u: Usage, v: Usage) {
+    u.add_counts(v)
     if v.last_input > 0 {
         u.last_input = v.last_input
     }
@@ -196,6 +208,8 @@ pub struct AppState {
     pub approval_cancelled: bool = false,
     pub ui: UiState = UiState {},
     pub stats: Usage = Usage {},
+    pub turn_subagent: Usage = Usage {},
+    pub turn_summary: Usage = Usage {},
     pub undo: UndoState = UndoState {},
     pub model_cache: Map<str, Vec<ModelInfo>> = Map.new(),
     pub system_prompt_cache: Option<str> = .None,

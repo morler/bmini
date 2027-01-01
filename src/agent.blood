@@ -536,11 +536,14 @@ pub fn compact_with(
             .Err(e) => break Result.Err(e),
         }
         let tool_defs = offered_tools(app.code_mode, app.mcp_tools)
+        let requests: i64 = 0
         let res: Result<(str, Usage), MiniError> = try {
-            Result.Ok(complete_chat_with_tools(cfg.clone(), account_id, msgs, tool_defs)?)
+            Result.Ok(complete_chat_metered(cfg, account_id, msgs, tool_defs, mut requests)?)
         } catch {
             e => Result.Err(e)
         }
+        app.stats.requests += requests
+        app.turn_summary.requests += requests
         match res {
             .Ok(v) => break Result.Ok(v),
             .Err(e) => {
@@ -555,10 +558,11 @@ pub fn compact_with(
         .Ok(v) => v,
         .Err(e) => fail e,
     }
+    app.turn_summary.add_counts(u)
+    app.stats.add_counts(u)
     if text.trim().is_empty() {
         fail err_msg("the model returned an empty summary")
     }
-    app.stats.add(u)
     app.stats.last_input = 0
     let content = SESSION_SUMMARY_PREFIX.clone()
     content.push("\n")
@@ -664,18 +668,15 @@ priv fn run_subagent_core(
                 .Ok(pair) => pair,
                 .Err(e) => break Result.Err(e),
             }
+            let requests: i64 = 0
             let stream_res: Result<StreamResult, MiniError> = try {
-                let response = if parallel {
-                    stream_chat_cancelable(cfg, account_id, sys, history, sub_tools, |_| {}, |_| {}, || -> bool {
-                        std.tasks.scope_cancelled()
-                    })?
-                } else {
-                    stream_chat_with_tools(cfg, account_id, sys, history, sub_tools, |_| {}, |_| {})?
-                }
-                Result.Ok(move response)
+                Result.Ok(stream_chat_metered(cfg, account_id, sys, history, sub_tools, |_| {}, |_| {}, || -> bool {
+                    parallel && std.tasks.scope_cancelled()
+                }, mut requests)?)
             } catch {
                 e => Result.Err(e)
             }
+            tot.requests += requests
             match stream_res {
                 .Ok(r) => break Result.Ok(r),
                 .Err(e) => {
@@ -739,9 +740,8 @@ pub fn run_subagent(
     } catch {
         e => Result.Err(e)
     }
-    app.stats.input += tot.input
-    app.stats.output += tot.output
-    app.stats.cached += tot.cached
+    app.turn_subagent.add_counts(tot)
+    app.stats.add_counts(tot)
     match res {
         .Ok(s) => s,
         .Err(e) => fail e,
@@ -914,6 +914,7 @@ priv fn agent_render_reason(render: std.sync.Mutex<AgentRenderState>, s: str) ne
 
 priv struct AgentStreamOutcome {
     pub result: Result<StreamResult, MiniError>,
+    pub requests: i64,
     pub ui: UiState,
     pub partial_text: str,
     pub partial_reason: str,
@@ -943,6 +944,7 @@ priv fn agent_stream_step(
         reason: "",
         confirm_tools: app.confirm_tools,
     })
+    let requests: i64 = 0
     let outcome: Result<StreamResult, MiniError> = loop (refreshed: bool = false) {
         let auth_res: Result<(Config, str), MiniError> = try {
             Result.Ok(agent_auth_cfg(app.cfg, refreshed)?)
@@ -959,7 +961,7 @@ priv fn agent_stream_step(
             offered_tools(app.code_mode, tool_metas)
         }
         let stream_res: Result<StreamResult, MiniError> = try {
-            Result.Ok(stream_chat_cancelable(
+            Result.Ok(stream_chat_metered(
                 cfg,
                 account_id,
                 sys,
@@ -968,6 +970,7 @@ priv fn agent_stream_step(
                 |s: str| { agent_render_text(render, s) },
                 |s: str| { agent_render_reason(render, s) },
                 cancelled,
+                mut requests,
             )?)
         } catch {
             e => Result.Err(e)
@@ -988,6 +991,7 @@ priv fn agent_stream_step(
     ui_step_end_md(mut ui, mut stream, final)
     AgentStreamOutcome {
         result: outcome,
+        requests: requests,
         ui,
         partial_text: text,
         partial_reason: reason,
@@ -1032,6 +1036,7 @@ priv fn agent_run_body(
     cancelled: || -> bool,
     cancel_token: Option<std.tasks.CancelToken>,
     mut tot: Usage,
+    mut first_input: Option<i64>,
     mut steps: u64,
     goal: str,
     take_followups: () -> Vec<str> from { take_followups },
@@ -1080,9 +1085,16 @@ priv fn agent_run_body(
             }
         }
         let streamed = agent_stream_step(app, tool_metas, history, sys, goal_mode, cancelled)
-        let AgentStreamOutcome { result, ui, partial_text, partial_reason } = move streamed
+        let AgentStreamOutcome { result, requests, ui, partial_text, partial_reason } = move streamed
         app.ui = ui
+        tot.requests += requests
         steps += 1
+        if result is .Ok(r) {
+            if steps == 1u64 && r.usage.input_reported > 0 {
+                first_input = .Some(r.usage.input)
+            }
+            tot.add(r.usage)
+        }
         // Keep follow-ups only once a response confirms delivery. On a failed
         // exchange the editor can restore them instead of silently losing them.
         let followup_count = history.len() - before_followups
@@ -1117,8 +1129,7 @@ priv fn agent_run_body(
                 fail e
             }
         }
-        let StreamResult { text, reason, reason_field, calls, usage } = move step_result
-        tot.add(usage)
+        let StreamResult { text, reason, reason_field, calls, .. } = move step_result
         if goal_mode {
             for c in calls {
                 if !goal_tool_allowed(c.name) {
@@ -1169,9 +1180,8 @@ priv fn agent_run_body(
             for c in calls { ui_call(mut app.ui, c) }
             let outcomes = run_independent_agents(app, calls, cancel_token)
             for i in 0..calls.len() {
-                app.stats.input += outcomes[i].usage.input
-                app.stats.output += outcomes[i].usage.output
-                app.stats.cached += outcomes[i].usage.cached
+                app.turn_subagent.add_counts(outcomes[i].usage)
+                app.stats.add_counts(outcomes[i].usage)
                 let text = outcomes[i].text
                 results[i] = if agent_cancelled(cancelled) && text != "[interrupted by the user]" {
                     save_cut(interrupted(text), 30000u64)
@@ -1266,12 +1276,15 @@ priv fn agent_run_impl(
     std.os.Libc,
 } fails { MiniError } {
     app.approval_cancelled = false
+    app.turn_subagent = Usage {}
+    app.turn_summary = Usage {}
     undo_begin_turn(mut app.undo)
     let started = std.sys.Clock.now()
     let tot = Usage {}
+    let first_input: Option<i64> = .None
     let steps = 0u64
     let outcome: Result<(), MiniError> = try {
-        agent_run_body(mut app, mut mcp, mut history, cancelled, cancel_token, mut tot, mut steps, goal, take_followups, accept_followups, approve)?
+        agent_run_body(mut app, mut mcp, mut history, cancelled, cancel_token, mut tot, mut first_input, mut steps, goal, take_followups, accept_followups, approve)?
         Result.Ok(())
     } catch {
         e => Result.Err(e)
@@ -1281,7 +1294,7 @@ priv fn agent_run_impl(
     let elapsed_ms = if now > started { (now - started) / 1_000_000u64 } else { 0u64 }
     let lim = context_limit()
     app.stats.add(tot)
-    ui_usage(mut app.ui, tot, steps, elapsed_ms, lim)
+    ui_usage(mut app.ui, tot, steps, elapsed_ms, lim, first_input, app.turn_subagent, app.turn_summary)
     match outcome {
         .Ok(_) => (),
         .Err(e) => fail e,

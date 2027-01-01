@@ -808,6 +808,18 @@ pub fn ui_out(mut ui: UiState, s: str) needs { std.sys.Stdio } {
     ui.ended_nl = true
 }
 
+priv fn ui_usage_counts(u: Usage) -> std.json.Value {
+    j_obj([
+        ("requests", j_int(u.requests)),
+        ("input_reported", j_int(u.input_reported)),
+        ("cache_reported", j_int(u.cache_reported)),
+        ("input", j_int(u.input)),
+        ("cached", j_int(u.cached)),
+        ("output", j_int(u.output)),
+        ("known_uncached_input", j_int(u.cached_input - u.cached)),
+    ])
+}
+
 /// Print the footer line of a run.
 pub fn ui_usage(
     mut ui: UiState,
@@ -815,20 +827,36 @@ pub fn ui_usage(
     steps: u64,
     elapsed_ms: u64,
     context_limit: i64,
+    first_input: Option<i64> = .None,
+    subagent: Usage = Usage {},
+    summary: Usage = Usage {},
 ) needs { std.sys.Stdio, std.sys.Tty, std.os.Libc } {
+    let combined = tot
+    combined.add_counts(subagent)
+    combined.add_counts(summary)
     if ui.jsonl {
+        let first = match first_input {
+            .Some(n) => j_int(n),
+            .None => j_null(),
+        }
         ui_jsonl([
             ("type", j_str("usage")),
             ("input", j_int(tot.input)),
             ("cached", j_int(tot.cached)),
             ("output", j_int(tot.output)),
             ("steps", j_int(steps.to_i64())),
+            ("elapsed_ms", j_int(elapsed_ms.to_i64())),
+            ("first_input", first),
+            ("main", ui_usage_counts(tot)),
+            ("subagent", ui_usage_counts(subagent)),
+            ("summary", ui_usage_counts(summary)),
+            ("total", ui_usage_counts(combined)),
         ])
         return
     }
     let width = ui_width(ui)
     need_nl_locked(mut ui)
-    let line = footer_line(tot, steps, elapsed_ms, context_limit, width)
+    let line = footer_line(combined, steps, elapsed_ms, context_limit, width)
     write_err_text(line)
     write_err_text("\n")
     ui.ended_nl = true

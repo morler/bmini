@@ -357,6 +357,9 @@ priv fn bang_command_impl(
 }
 
 /// Compacts the history without extra instructions and saves the session.
+/// Only a successful compaction syncs app.stats into sess.usage and saves,
+/// so a failed (or metered-but-empty-summary) compaction leaves the
+/// on-disk history and its usage untouched, matching the in-memory history.
 priv fn compact_and_save(
     mut app: AppState,
     mut sess: SessionState,
@@ -390,6 +393,7 @@ pub fn compact_and_save_with(
     std.sys.Stdio,
 } fails { MiniError } {
     compact_with(mut app, mut history, instructions)?
+    sess.usage = app.stats
     save_session(mut sess, history)
 }
 
@@ -842,6 +846,7 @@ priv fn tty_step_impl(
                         tty_print_err(ansi_red("Goal stopped: ${e.text()}. Remaining: goal completion not verified."))
                     }
                 }
+                sess.usage = app.stats
                 save_session(mut sess, history)
                 if cancelled || err_opt.is_some() { return TtyStep.RunStopped { initial: typed } }
                 if !pending.is_empty() { return TtyStep.Followups { initial: typed, pending } }
@@ -917,6 +922,7 @@ priv fn tty_step_impl(
     } else if err_opt is .Some(e) {
         tty_print_err(ansi_red("error: ${e.text()}"))
     }
+    sess.usage = app.stats
     save_session(mut sess, history)
     if cancelled || err_opt.is_some() { return TtyStep.RunStopped { initial: typed } }
     if !pending.is_empty() { return TtyStep.Followups { initial: typed, pending } }

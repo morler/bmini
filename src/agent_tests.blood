@@ -772,7 +772,7 @@ test "TestCompactEmptySummaryFails" {
         http.ClientStubCtrl.on_post(
             "/chat/completions",
             200u16,
-            "data: {\"choices\":[{\"delta\":{\"content\":\"   \"}}]}\ndata: [DONE]\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"   \"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":27,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n",
         )
         let app = AppState {
             cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
@@ -793,6 +793,8 @@ test "TestCompactEmptySummaryFails" {
         }
         assert failed
         assert j_encode(j_list(history.clone())) == before
+        assert app.stats.requests == 1i64 && app.stats.input == 27i64
+        assert app.turn_summary.output == 4i64
     }
 }
 
@@ -1406,6 +1408,42 @@ test "TestRunAgentStepLimit" {
     }
 }
 
+test "JSONL usage separates child and main calls without double counting" {
+    let env = agent_t_env("/home/agent")?
+    provide {
+        std.os.Libc, std.tasks.Tasks.Deterministic,
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed,
+        std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
+    } {
+        AgentTSeqCtl.push(agent_t_tool_reply("child", "agent", r#"{"prompt":"read only","read_only":true}"#, 11, 2))
+        AgentTSeqCtl.push(agent_t_text_reply("child answer", 21, 3))
+        AgentTSeqCtl.push(agent_t_text_reply("parent answer", 31, 4))
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+            ui: UiState { jsonl: true },
+        }
+        let mgr = McpManager {}
+        defer mcp_close_all(move mgr)
+        let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("go"))])]
+        run_agent(mut app, mut mgr, mut history)?
+        assert app.stats.requests == 3 && app.stats.input == 63 && app.stats.last_input == 31
+        let seen = false
+        for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+            let event = j_parse(line)?
+            if j_get_str(event, "type") != "usage" { continue }
+            assert !seen
+            seen = true
+            assert j_get_i64(event, "input") == 42 && j_get_i64(event, "first_input") == 11
+            assert j_get_i64(agent_t_obj_get(event, "subagent"), "input") == 21
+            let totals = agent_t_obj_get(event, "total")
+            assert j_get_i64(totals, "input") == 63 && j_get_i64(totals, "output") == 9
+            assert j_get_i64(totals, "requests") == 3 && j_get_i64(totals, "cache_reported") == 0
+        }
+        assert seen
+    }
+}
+
 test "TestRunAgentAutoCompact" {
     let stub_cfg = http.ClientStubConfig.empty().with_default_reply(agent_t_text_reply("done", 100i64, 5i64))
     let env = std.sys.EnvMap.from([("HOME", "/home/agent"), ("MINI_CONTEXT", "50")])?
@@ -1443,6 +1481,9 @@ test "TestRunAgentAutoCompact" {
         assert j_get_str(history[1], "content") == "hi"
         assert j_get_str(history[2], "content") == "done"
         assert app.stats.input == 200i64 && app.stats.output == 10i64
+        assert app.stats.requests == 2i64
+        assert app.turn_summary.requests == 1i64 && app.turn_summary.input == 100i64
+        assert app.turn_subagent.requests == 0i64
         assert app.stats.last_input == 0i64
         assert http.ClientStubCtrl.request_count() == 2u64
         let err = std.sys.Stdio.Capture.stderr_text()?
@@ -1508,6 +1549,7 @@ test "TestRunAgent401RefreshesOnce" {
         assert run_err is .None
         assert history.len() == 2u64
         assert j_get_str(history[1], "content") == "refreshed answer"
+        assert app.stats.requests == 2i64
         assert http.ClientStubCtrl.request_count() == 3u64
         let reqs = http.ClientStubCtrl.requests()
         assert reqs[0].url == "http://local.test/chat/completions"
@@ -1564,6 +1606,8 @@ test "TestSubagentReadOnlyAndIsolation" {
         assert answer == "the answer is 42"
         // Subagent usage accumulates without overwriting parent context size.
         assert app.stats.input == 15i64 && app.stats.output == 6i64
+        assert app.stats.requests == 2i64
+        assert app.turn_subagent.requests == 2i64 && app.turn_subagent.input == 15i64
         assert app.stats.last_input == 77i64
         assert http.ClientStubCtrl.request_count() == 2u64
         let reqs = http.ClientStubCtrl.requests()

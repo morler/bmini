@@ -216,6 +216,71 @@ test "session save and load" {
     }
 }
 
+test "session usage new fields round-trip and old files default zero" {
+    provide { std.sys.Host } {
+        let home_td = std.r#test.TempDir.with_prefix("mini-sess")?
+        defer home_td.close_quiet()
+        let home = home_td.path()
+        let patch = std.sys.EnvPatch.new().set("HOME", home)?
+        provide { std.sys.Env.Overlay(patch) } {
+            let st = SessionState {}
+            let history: Vec<std.json.Value> = [st_user("with new usage")]
+            st.usage = Usage { input: 11, output: 22, cached: 33, last_input: 44, requests: 5, input_reported: 6, cache_reported: 7, cached_input: 8 }
+            save_session(mut st, history)
+            let id = session_current_id(mut st)
+            let raw = read_text_or_empty(session_path_in(session_dir(), id))
+            let file = j_parse(raw)?
+            if file.get_view("usage") is .Some(usage_v) {
+                assert j_get_i64(usage_v, "requests") == 5
+                assert j_get_i64(usage_v, "input_reported") == 6
+                assert j_get_i64(usage_v, "cache_reported") == 7
+                assert j_get_i64(usage_v, "cached_input") == 8
+            }
+            session_new(mut st)
+            let _ = load_session_file(mut st, id)?
+            assert st.usage == Usage { input: 11, output: 22, cached: 33, last_input: 44, requests: 5, input_reported: 6, cache_reported: 7, cached_input: 8 }
+            // A file written before the new fields: they default to zero and
+            // the old fields (including the legacy "last" alias) still load.
+            let old_id = "20250102-030405-ef01"
+            let old_path = session_path_in(session_dir(), old_id)
+            let old_raw = "{\"id\":\"$old_id\",\"name\":\"old\",\"cwd\":\"\",\"created\":\"2025-01-02T03:04:05Z\",\"updated\":\"2025-01-02T03:04:06Z\",\"usage\":{\"input\":9,\"output\":3,\"cached\":1,\"last\":55},\"messages\":[{\"role\":\"user\",\"content\":\"old hello\"}]}"
+            assert write_atomic_text_mode(old_path, old_raw, 0o600)
+            session_new(mut st)
+            let got = load_session_file(mut st, old_id)?
+            assert got.len() == 1
+            assert st.usage == Usage { input: 9, output: 3, cached: 1, last_input: 55 }
+        }
+    }
+}
+
+test "session fork keeps cumulative usage" {
+    provide { std.sys.Host } {
+        let home_td = std.r#test.TempDir.with_prefix("mini-sess")?
+        defer home_td.close_quiet()
+        let home = home_td.path()
+        let patch = std.sys.EnvPatch.new().set("HOME", home)?
+        provide { std.sys.Env.Overlay(patch) } {
+            let st = SessionState {}
+            let history: Vec<std.json.Value> = [
+                st_user("first"),
+                st_assistant("done"),
+                st_user("second"),
+            ]
+            st.usage = Usage { input: 70, output: 9, cached: 4, last_input: 66, requests: 3, input_reported: 3, cache_reported: 2, cached_input: 8 }
+            save_session(mut st, history)
+            let old_id = session_current_id(mut st)
+            let sub = fork_session(mut st, history, 2)
+            assert sub.len() == 2
+            assert st.usage == Usage { input: 70, output: 9, cached: 4, requests: 3, input_reported: 3, cache_reported: 2, cached_input: 8 }
+            let fork_id = session_current_id(mut st)
+            assert fork_id != old_id && !fork_id.is_empty()
+            let loader = SessionState {}
+            let _ = load_session_file(mut loader, fork_id)?
+            assert loader.usage == st.usage
+        }
+    }
+}
+
 test "session list order and fields" {
     provide { std.sys.Host } {
         let home_td = std.r#test.TempDir.with_prefix("mini-sess")?

@@ -571,7 +571,8 @@ test "run_cli streams one-shot JSONL only when requested" {
     } {
         cli_t_write("/home/u/.config/bmini/config", "[demo]\nurl=http://test.local\nmodel=chosen-model\n")?
         let body = "data: {\"choices\":[{\"delta\":{\"content\":\"a\\nb\"}}]}\n\n"
-        body.push(cli_t_sse_text(" next"))
+        body.push("data: {\"choices\":[{\"delta\":{\"content\":\" next\"}}]}\n\n")
+        body.push("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
         http.ClientStubCtrl.on_post("/chat/completions", 200u16, body)
         assert run_cli(["-provider", "demo", "--jsonl", "-p", "hi"]) == 0u8
         let events: Vec<std.json.Value> = []
@@ -585,6 +586,28 @@ test "run_cli streams one-shot JSONL only when requested" {
         assert j_get_str(events[1], "delta") == " next"
         assert j_get_str(events[2], "type") == "usage"
         assert j_get_i64(events[2], "steps") == 1i64
+        assert j_get_i64(events[2], "input") == 17i64
+        assert j_get_i64(events[2], "first_input") == 17i64
+        let .Some(total) = events[2].get_view("total") else { assert false; return }
+        let usage = total.to_owned()
+        assert j_get_i64(usage, "requests") == 1i64
+        assert j_get_i64(usage, "input_reported") == 1i64
+        assert j_get_i64(usage, "cache_reported") == 1i64
+        assert j_get_i64(usage, "known_uncached_input") == 17i64
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run_cli(["-provider", "demo", "-c", "--jsonl", "-p", "again"]) == 0u8
+        let sess = SessionState {}
+        let saved = load_latest_session(mut sess)
+        assert saved.len() == 4u64
+        assert sess.usage.requests == 2i64 && sess.usage.input == 34i64
+        assert sess.usage.cache_reported == 2i64 && sess.usage.last_input == 17i64
+        for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+            let event = j_parse(line)?
+            if j_get_str(event, "type") == "usage" {
+                assert j_get_i64(event, "input") == 17i64
+            }
+        }
     }
 }
 

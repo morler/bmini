@@ -312,6 +312,17 @@ test "tty TestSessionSavedAfterActions" {
         assert j_get_str(got2[0], "content").starts_with("Summary of the conversation so far:\nthe summary")
         assert std.sys.Stdio.Capture.stderr_text()?.contains("compacted 1 message")
 
+        // Successful compaction persisted the metered summary request:
+        // app.stats (requests/input/output) is what lands on disk.
+        let loader = SessionState {}
+        let _ = load_latest_session(mut loader)
+        assert loader.usage == app.stats
+        assert loader.usage.requests == 1
+        assert loader.usage.input == 10
+        assert loader.usage.output == 2
+        assert loader.usage.last_input == 0
+        assert sess.usage == app.stats
+
         http.ClientStubCtrl.clear_routes()
         http.ClientStubCtrl.on_post("/chat/completions", 400u16, "boom")
         history = [tty_t_user("older"), tty_t_user("unchanged")]
@@ -329,6 +340,42 @@ test "tty TestSessionSavedAfterActions" {
         assert got3.len() == 2u64
         assert j_get_str(got3[0], "content").starts_with("Summary of the conversation")
         assert j_get_str(got3[1], "content") == "recent"
+        // The failed compaction did not save: disk still holds the
+        // successful compaction's usage (its request count was not persisted).
+        let loader_failed = SessionState {}
+        let _ = load_latest_session(mut loader_failed)
+        assert loader_failed.usage.requests == 1
+        assert loader_failed.usage.input == 10
+        assert loader_failed.usage.output == 2
+
+        // A metered-but-empty summary fails: history and the last saved
+        // usage stay exactly as the successful compaction left them.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_post(
+            "/chat/completions",
+            200u16,
+            "data: {\"choices\":[{\"delta\":{\"content\":\" \"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n",
+        )
+        history = [tty_t_user("older"), tty_t_user("unchanged")]
+        let failed2 = false
+        try {
+            compact_and_save(mut app, mut sess, mut history)?
+        } catch {
+            MiniError.Message { .. } => failed2 = true,
+            MiniError.NoKey { .. } => failed2 = true,
+            MiniError.Cancelled => failed2 = true,
+            MiniError.Exit { .. } => failed2 = true,
+        }
+        assert failed2
+        assert history.len() == 2u64
+        assert j_get_str(history[0], "content") == "older"
+        assert j_get_str(history[1], "content") == "unchanged"
+        let loader2 = SessionState {}
+        let _ = load_latest_session(mut loader2)
+        assert loader2.usage.requests == 1
+        assert loader2.usage.input == 10
+        assert loader2.usage.output == 2
+        assert loader2.usage.last_input == 0
 
         let out = cmd_exec(mut app, mut sess, mut history, "/new")
         assert out is .Handled
@@ -458,6 +505,16 @@ test "tty TestInteractiveFirstRun" {
         assert saved.len() == 2u64
         assert j_get_str(saved[0], "content") == "hello"
         assert j_get_str(saved[1], "content") == "hello back"
+        // The interactive turn persisted app.stats (prompt_tokens 5,
+        // completion_tokens 2) into the saved session instead of zero.
+        let loader = SessionState {}
+        let _ = load_latest_session(mut loader)
+        assert loader.usage.input == 5
+        assert loader.usage.output == 2
+        assert loader.usage.last_input == 5
+        assert loader.usage.requests == 1
+        assert loader.usage == app.stats
+        assert sess.usage == app.stats
     }
 }
 

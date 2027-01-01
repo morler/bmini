@@ -13,6 +13,37 @@ pub struct StreamResult {
     pub usage: Usage = Usage {},
 }
 
+priv fn api_usage_count(v: view std.json.Value, key: str) -> Option<i64> {
+    if v.get_view(key) is .Some(field) && field.as_i64() is .Some(n) && n >= 0i64 {
+        return .Some(n)
+    }
+    .None
+}
+
+// Usage frames describe a single request, not deltas.
+priv fn api_read_usage(mut usage: Usage, v: view std.json.Value, input_key: str, output_key: str, details_key: str) {
+    if api_usage_count(v, output_key) is .Some(n) {
+        usage.output = n
+    }
+    if api_usage_count(v, input_key) is .Some(n) {
+        if usage.input_reported > 0 && usage.input != n {
+            usage.cache_reported = 0
+            usage.cached_input = 0
+            usage.cached = 0
+        }
+        usage.input = n
+        usage.last_input = n
+        usage.input_reported = 1
+    }
+    if v.get_view(details_key) is .Some(details) && api_usage_count(details, "cached_tokens") is .Some(n) {
+        if usage.input_reported > 0 && n <= usage.input {
+            usage.cached = n
+            usage.cache_reported = 1
+            usage.cached_input = usage.input
+        }
+    }
+}
+
 priv const API_CLINEPASS_URL: str = "https://api.cline.bot/api/v1"
 priv const API_CODEX_URL: str = "https://chatgpt.com/backend-api/codex"
 priv const API_SUPERGROK_URL: str = "https://cli-chat-proxy.grok.com/v1"
@@ -147,18 +178,7 @@ priv fn chat_sse_process_line(
         }
     }
     if root.get_view("usage") is .Some(uv) {
-        if uv.is_object() {
-            let uval: std.json.Value = uv.to_owned()
-            st.result.usage.input = j_get_i64(uval, "prompt_tokens")
-            st.result.usage.output = j_get_i64(uval, "completion_tokens")
-            st.result.usage.last_input = j_get_i64(uval, "prompt_tokens")
-            if uval.get_view("prompt_tokens_details") is .Some(pdv) {
-                if pdv.is_object() {
-                    let pd: std.json.Value = pdv.to_owned()
-                    st.result.usage.cached = j_get_i64(pd, "cached_tokens")
-                }
-            }
-        }
+        api_read_usage(mut st.result.usage, uv, "prompt_tokens", "completion_tokens", "prompt_tokens_details")
     }
     if root.get_view("choices") is .Some(cv) {
         let choices: std.json.Value = cv.to_owned()
@@ -455,19 +475,7 @@ priv fn responses_sse_process_line(
             let resp: std.json.Value = rv.to_owned()
             if resp.is_object() {
                 if resp.get_view("usage") is .Some(uv) {
-                    if uv.is_object() {
-                        let uval: std.json.Value = uv.to_owned()
-                        let input_tokens: i64 = j_get_i64(uval, "input_tokens")
-                        st.result.usage.input = input_tokens
-                        st.result.usage.output = j_get_i64(uval, "output_tokens")
-                        st.result.usage.last_input = input_tokens
-                        if uval.get_view("input_tokens_details") is .Some(dv) {
-                            if dv.is_object() {
-                                let details: std.json.Value = dv.to_owned()
-                                st.result.usage.cached = j_get_i64(details, "cached_tokens")
-                            }
-                        }
-                    }
+                    api_read_usage(mut st.result.usage, uv, "input_tokens", "output_tokens", "input_tokens_details")
                 }
             }
         }
@@ -1496,6 +1504,7 @@ priv fn api_post_stream_attempt(
     on_text: str -> (),
     on_reason: str -> (),
     cancelled: || -> bool,
+    mut requests: i64,
 ) -> ApiStreamAttempt needs { http.Client, std.sys.Env } fails { MiniError } {
     let req0: http.ClientRequest = http.ClientRequest.post(endpoint)
     let req1: http.ClientRequest = apply_provider_headers(req0, cfg, cfg.key, account_id)?
@@ -1509,6 +1518,7 @@ priv fn api_post_stream_attempt(
     if cancelled() {
         fail MiniError.Cancelled
     }
+    requests += 1
     let open_res: Result<http.OpenedResponse, http.ClientError> = try {
         .Ok(http.Client.open(req)?)
     } catch {
@@ -1561,6 +1571,7 @@ priv fn api_post_stream_at(
     on_text: str -> (),
     on_reason: str -> (),
     cancelled: || -> bool,
+    mut requests: i64,
 ) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let attempt: u64 = 0
     loop {
@@ -1568,7 +1579,7 @@ priv fn api_post_stream_at(
             fail MiniError.Cancelled
         }
         let outcome: ApiStreamAttempt = api_post_stream_attempt(
-            cfg, account_id, endpoint, body_text, responses_wire, on_text, on_reason, cancelled,
+            cfg, account_id, endpoint, body_text, responses_wire, on_text, on_reason, cancelled, mut requests,
         )?
         match outcome {
             .Done { result } => return result,
@@ -1594,7 +1605,7 @@ priv fn api_post_stream_at(
     }
 }
 
-pub fn stream_chat_with_tools(
+priv fn stream_chat_with_tools(
     cfg: Config,
     account_id: str,
     system_prompt: str,
@@ -1616,27 +1627,53 @@ priv fn stream_chat_cancelable(
     on_reason: str -> (),
     cancelled: || -> bool,
 ) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+    let requests: i64 = 0
+    stream_chat_metered(cfg, account_id, system_prompt, history, tools, on_text, on_reason, cancelled, mut requests)?
+}
+
+priv fn stream_chat_metered(
+    cfg: Config,
+    account_id: str,
+    system_prompt: str,
+    history: Vec<std.json.Value>,
+    tools: Vec<ToolDef>,
+    on_text: str -> (),
+    on_reason: str -> (),
+    cancelled: || -> bool,
+    mut requests: i64,
+) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let msgs: Vec<std.json.Value> = messages_for(history, system_prompt)
     if cfg.provider == "codex" {
         let body: std.json.Value = responses_body(cfg, msgs, responses_tool_schemas_for(tools), "")
         let body_text: str = j_encode(body)
         let endpoint: str = cfg.base_url.clone()
         endpoint.push("/responses")
-        api_post_stream_at(cfg, account_id, endpoint, body_text, true, on_text, on_reason, cancelled)?
+        api_post_stream_at(cfg, account_id, endpoint, body_text, true, on_text, on_reason, cancelled, mut requests)?
     } else {
         let body: std.json.Value = chat_body(cfg, msgs, tool_schemas_for(tools), "")
         let body_text: str = j_encode(body)
         let endpoint: str = cfg.base_url.clone()
         endpoint.push("/chat/completions")
-        api_post_stream_at(cfg, account_id, endpoint, body_text, false, on_text, on_reason, cancelled)?
+        api_post_stream_at(cfg, account_id, endpoint, body_text, false, on_text, on_reason, cancelled, mut requests)?
     }
 }
 
-pub fn complete_chat_with_tools(
+priv fn complete_chat_with_tools(
     cfg: Config,
     account_id: str,
     msgs: Vec<std.json.Value>,
     tools: Vec<ToolDef>,
+) -> (str, Usage) needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+    let requests: i64 = 0
+    complete_chat_metered(cfg, account_id, msgs, tools, mut requests)?
+}
+
+priv fn complete_chat_metered(
+    cfg: Config,
+    account_id: str,
+    msgs: Vec<std.json.Value>,
+    tools: Vec<ToolDef>,
+    mut requests: i64,
 ) -> (str, Usage) needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let result: StreamResult = StreamResult { text: "", reason: "", reason_field: "", calls: [], usage: Usage {} }
     if cfg.provider == "codex" {
@@ -1649,6 +1686,7 @@ pub fn complete_chat_with_tools(
             |s: str| { let _ = s },
             |s: str| { let _ = s },
             || -> bool { false },
+            mut requests,
         )?
     } else {
         let body: std.json.Value = chat_body(cfg, msgs, tool_schemas_for(tools), "none")
@@ -1660,6 +1698,7 @@ pub fn complete_chat_with_tools(
             |s: str| { let _ = s },
             |s: str| { let _ = s },
             || -> bool { false },
+            mut requests,
         )?
     }
     (result.text, result.usage)

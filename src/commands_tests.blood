@@ -1178,6 +1178,7 @@ test "session resume fork and clone" {
             cmd_t_assistant("done"),
         ]
         session_new(mut sess)
+        sess.usage = Usage { input: 41, output: 7, cached: 3, last_input: 38, requests: 2, input_reported: 2, cache_reported: 1, cached_input: 5 }
         save_session(mut sess, h1)
         let id1 = session_current_id(mut sess)
         let h2: Vec<std.json.Value> = [
@@ -1196,7 +1197,11 @@ test "session resume fork and clone" {
         assert history.len() == 2
         assert session_current_id(mut sess) == id1
         assert id2 != id1
-        assert app.stats == Usage {}
+        // Resume restores the saved cumulative usage into app.stats instead
+        // of dropping it (sess.usage was cleared by session_new above, so
+        // the saved file is the only source of these numbers).
+        assert app.stats == Usage { input: 41, output: 7, cached: 3, last_input: 38, requests: 2, input_reported: 2, cache_reported: 1, cached_input: 5 }
+        assert sess.usage == app.stats
         let out = std.sys.Stdio.Capture.stdout_text()?
         assert out.contains("first task")
         assert out.contains("2 messages")

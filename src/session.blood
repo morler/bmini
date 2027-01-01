@@ -336,6 +336,10 @@ priv fn usage_to_value(u: Usage) -> std.json.Value {
         ("output", j_int(u.output)),
         ("cached", j_int(u.cached)),
         ("last_input", j_int(u.last_input)),
+        ("requests", j_int(u.requests)),
+        ("input_reported", j_int(u.input_reported)),
+        ("cache_reported", j_int(u.cache_reported)),
+        ("cached_input", j_int(u.cached_input)),
     ])
 }
 
@@ -348,7 +352,16 @@ priv fn usage_from_value(v: std.json.Value) -> Usage {
         let cached = j_get_i64(u, "cached")
         let last_input = j_get_i64(u, "last_input")
         let last_input = if last_input == 0 { j_get_i64(u, "last") } else { last_input }
-        Usage { input: input, output: output, cached: cached, last_input: last_input }
+        Usage {
+            input: input,
+            output: output,
+            cached: cached,
+            last_input: last_input,
+            requests: j_get_i64(u, "requests"),
+            input_reported: j_get_i64(u, "input_reported"),
+            cache_reported: j_get_i64(u, "cache_reported"),
+            cached_input: j_get_i64(u, "cached_input"),
+        }
     } else {
         Usage {}
     }
@@ -798,11 +811,15 @@ pub fn fork_session(mut st: SessionState, history: Vec<std.json.Value>, index: u
     }
     let model = st.model.clone()
     let provider = st.provider.clone()
+    // Keep cumulative usage, but the last request measured the uncut history.
+    let usage = st.usage
+    usage.last_input = 0
     let dir = session_dir()
     session_new(mut st)
     session_start(mut st, dir, "")
     st.model = model
     st.provider = provider
+    st.usage = usage
     save_session(mut st, sub)
     sub
 }

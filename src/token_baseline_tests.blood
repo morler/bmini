@@ -1,0 +1,91 @@
+namespace bmini
+
+// This fixture measures request bytes and validates metering, not model cost.
+test "token baseline compares fixed prefix with synthetic extensions" {
+    let env = agent_t_env("/home/baseline")?
+    provide {
+        std.os.Libc, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
+    } {
+        http.ClientStubCtrl.on_post("/chat/completions", 200u16,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
+        let prefix: Vec<u64> = []
+        let wire: Vec<u64> = []
+        for with_extensions in [false, true] {
+            let app = AppState {
+                cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+                ui: UiState { jsonl: true },
+            }
+            if with_extensions {
+                agent_t_write("/home/baseline/.agents/skills/example/SKILL.md",
+                    "---\nname: example\ndescription: Review text with the fixture instructions\n---\nFixture body\n")?
+                app.mcp_tools.push(McpToolMeta {
+                    server: "fixture", orig_name: "lookup", full_name: "mcp_fixture_lookup",
+                    desc: "Look up records in the fixture",
+                    input_schema: j_parse(r#"{"type":"object","properties":{"record":{"type":"string","description":"Exact record name"}},"required":["record"]}"#)?,
+                })
+            }
+            let mcp = McpManager {}
+            defer mcp_close_all(move mcp)
+            let history: Vec<std.json.Value> = [j_obj([("role", j_str("user")), ("content", j_str("answer ok"))])]
+            run_agent(mut app, mut mcp, mut history)?
+            assert j_get_str(history[1], "content") == "ok"
+            assert app.stats.requests == 1 && app.stats.input_reported == 1 && app.stats.cache_reported == 1
+            let reqs = http.ClientStubCtrl.requests()
+            let body = agent_t_req_body(reqs[reqs.len() - 1])
+            let root = j_parse(body)?
+            let sys = agent_t_arr_get(agent_t_obj_get(root, "messages"), 0)
+            let schemas = j_encode(agent_t_obj_get(root, "tools"))
+            assert j_get_str(sys, "content").contains("Review text with the fixture instructions") == with_extensions
+            assert schemas.contains("mcp_fixture_lookup") == with_extensions
+            prefix.push(j_encode(sys).len() + schemas.len())
+            wire.push(body.len())
+        }
+        assert http.ClientStubCtrl.request_count() == 2
+        assert prefix[1] > prefix[0] && wire[1] > wire[0]
+        let _ = dbg("fixture prefix bytes: ${prefix[0]} -> ${prefix[1]}")
+        let _ = dbg("fixture request bytes: ${wire[0]} -> ${wire[1]}")
+    }
+}
+
+// The synthetic long output reaches the wire before a summary replaces older history.
+test "token baseline includes long tool history and summary" {
+    let env = std.sys.EnvMap.from([("HOME", "/home/baseline"), ("BMINI_CONTEXT", "80")])?
+    provide {
+        std.os.Libc, std.tasks.Tasks.Deterministic,
+        http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
+        std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
+        std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
+    } {
+        let long = "old log: ${std.text.repeat("0123456789", 1500)}"
+        let old_calls: Vec<Call> = [Call { id: "old", name: "read", args: "{}" }]
+        let history: Vec<std.json.Value> = [
+            j_obj([("role", j_str("user")), ("content", j_str("previous task"))]),
+            assistant_message("", "", "", old_calls),
+            tool_messages(old_calls, [long.clone()])[0].clone(),
+            j_obj([("role", j_str("user")), ("content", j_str("answer ok"))]),
+        ]
+        AgentTSeqCtl.push(agent_t_text_reply("ok", 100, 1))
+        AgentTSeqCtl.push(agent_t_text_reply("read the log", 110, 3))
+        let app = AppState {
+            cfg: Config { base_url: "http://local.test", model: "m", effort: "off", key: "k" },
+            ui: UiState { jsonl: true },
+        }
+        let mcp = McpManager {}
+        defer mcp_close_all(move mcp)
+        run_agent(mut app, mut mcp, mut history)?
+        assert j_get_str(history[0], "content").ends_with("read the log")
+        assert j_get_str(history[2], "content") == "ok"
+        let reqs = http.ClientStubCtrl.requests()
+        assert reqs.len() == 2
+        let main = agent_t_req_body(reqs[0])
+        let summary = agent_t_req_body(reqs[1])
+        assert main.contains(long) && summary.contains(long)
+        assert app.stats.requests == 2 && app.stats.input == 210 && app.stats.output == 4
+        assert app.stats.cache_reported == 0 && app.stats.last_input == 0
+        let output = std.sys.Stdio.Capture.stdout_text()?
+        assert output.contains("\"first_input\":100")
+        let _ = dbg("fixture main and summary request bytes: ${main.len()}, ${summary.len()}")
+    }
+}

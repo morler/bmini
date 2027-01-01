@@ -124,7 +124,10 @@ pub fn cmd_resume(
     for m in h {
         history.push(m.clone())
     }
-    app.stats = Usage {}
+    // Restore the saved cumulative usage (load_session_file already put it
+    // in sess.usage). Starting from zero here would make the next save
+    // overwrite the file with only post-resume usage and lose last_input.
+    app.stats = sess.usage
     cmd_print_err("resumed ${n} messages")
 }
 
