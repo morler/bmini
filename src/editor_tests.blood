@@ -66,6 +66,7 @@ priv fn ed_test_read_tokens(
     menu: [EditorMenuItem],
     command_names: [str],
     arg_specs: [EditorArgSpec],
+    git_files: Vec<str> = [],
 ) -> (EditorResult, str) needs { std.sys.Stdio, std.sys.Fs } {
     let sink = EditorSink {}
     let at: u64 = 0
@@ -89,7 +90,7 @@ priv fn ed_test_read_tokens(
         command_names,
         arg_specs,
         mut cut,
-        { => Vec.new<str>() },
+        { => git_files.clone() },
     )
     (res, sink.buf.to_str() ?? "")
 }
@@ -467,46 +468,46 @@ test "editor TestReadLineTab" {
     }
 }
 
-test "editor auto completes @ without Tab" {
+test "editor automatic Git candidates do not insert a unique match" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
-        let git_files: Vec<str> = ["src/editor.blood", "README.md"]
-        let toks = ed_test_tokens("@\r")
-        let sink = EditorSink {}
-        let at: u64 = 0
-        let cut: Vec<u32> = []
-        let res = read_line({ =>
-            if at < toks.len() {
-                let p = toks[at]
-                at += 1
-                p
-            } else {
-                EditorPoll.Eof
-            }
-        }, mut sink, "› ", "", Vec.new<str>(), 80, [], [], [], mut cut, { => git_files.clone() })
-        ed_test_expect_line(res, "@")
-        let out = sink.buf.to_str() ?? ""
-        assert out.contains(ed_dim("@src/editor.blood"))
+        let files: Vec<str> = ["README.md", "notes.txt"]
+        let (res, out) = ed_test_read_tokens(ed_test_tokens("@r\r"), "› ", "", [], 80, [], [], [], files)
+        ed_test_expect_line(res, "@r")
+        assert out.contains(ed_dim("@README.md"))
+        assert out.contains(ed_dim("@notes.txt"))
+
+        let (res, out) = ed_test_read_tokens(ed_test_tokens("@re\x7f\r"), "› ", "", [], 80, [], [], [], files)
+        ed_test_expect_line(res, "@r")
+        assert out.contains(ed_dim("@README.md"))
+
+        let (res, _) = ed_test_read_tokens(ed_test_tokens("@r\t\r"), "› ", "", [], 80, [], [], [], files)
+        ed_test_expect_line(res, "@README.md")
+    }
+}
+
+test "editor automatic path candidates do not insert their common prefix" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/docs")?
+        std.sys.Fs.write("/docs/report-a.md", [])?
+        std.sys.Fs.write("/docs/report-b.md", [])?
+        let (res, out) = ed_test_read("@/docs/r\r", "› ", "", [], 80)
+        ed_test_expect_line(res, "@/docs/r")
+        assert out.contains(ed_dim("@/docs/report-a.md"))
+        assert out.contains(ed_dim("@/docs/report-b.md"))
+
+        let (res, _) = ed_test_read("\x1b[Dr\x7fx\r", "› ", "@/docs/Z", [], 80)
+        ed_test_expect_line(res, "@/docs/xZ")
+
+        let (res, _) = ed_test_read("@/docs/r\t\r", "› ", "", [], 80)
+        ed_test_expect_line(res, "@/docs/report-")
     }
 }
 
 test "editor completion guide updates as user types" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
-        let git_files: Vec<str> = ["src/editor.blood", "src/skills.blood"]
-        let toks = ed_test_tokens("@s\r")
-        let sink = EditorSink {}
-        let at: u64 = 0
-        let cut: Vec<u32> = []
-        let res = read_line({ =>
-            if at < toks.len() {
-                let p = toks[at]
-                at += 1
-                p
-            } else {
-                EditorPoll.Eof
-            }
-        }, mut sink, "› ", "", Vec.new<str>(), 80, [], [], [], mut cut, { => git_files.clone() })
+        let files: Vec<str> = ["src/editor.blood", "src/skills.blood"]
+        let (res, out) = ed_test_read_tokens(ed_test_tokens("@s\r"), "› ", "", [], 80, [], [], [], files)
         ed_test_expect_line(res, "@s")
-        let out = sink.buf.to_str() ?? ""
         assert out.contains(ed_dim("@src/editor.blood"))
         assert out.contains(ed_dim("@src/skills.blood"))
     }

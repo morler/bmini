@@ -488,6 +488,23 @@ pub fn ed_list_dir(dir: str) -> Vec<str> needs { std.sys.Fs } {
     names
 }
 
+priv fn ed_mention_cands(raw: str, list_dir: (str) -> Vec<str> from { list_dir }, git_files: [str]) -> (Vec<str>, bool) {
+    if ed_git_query(raw) {
+        let matches = ed_git_mentions(git_files, raw)
+        if !matches.is_empty() {
+            return (matches, true)
+        }
+    }
+    let (dir, base) = ed_split_path(raw)
+    let cands: Vec<str> = []
+    for name in list_dir(dir) {
+        if name.starts_with(base) {
+            cands.push("@${dir}${name}")
+        }
+    }
+    (cands, false)
+}
+
 pub fn ed_complete_with(
     buf: [u32],
     pos: u64,
@@ -537,23 +554,15 @@ pub fn ed_complete_with(
             }
         }
     } else if prefix.starts_with("@") {
-        let raw = trim_prefix(prefix, "@")
-        if ed_git_query(raw) {
-            let matches = ed_git_mentions(git_files, raw)
+        let (matches, from_git) = ed_mention_cands(trim_prefix(prefix, "@"), list_dir, git_files)
+        if from_git {
             if matches.len() == 1 {
                 let repl = ed_runes(matches[0])
                 return EditorCompleteResult { buf: ed_replace_range(buf, start, end, repl), pos: start + repl.len(), cands: [] }
             }
-            if matches.len() > 1 {
-                return EditorCompleteResult { buf: ed_clone_runes(buf), pos: p, cands: matches }
-            }
+            return EditorCompleteResult { buf: ed_clone_runes(buf), pos: p, cands: matches }
         }
-        let (dir, base) = ed_split_path(raw)
-        for name in list_dir(dir) {
-            if name.starts_with(base) {
-                cands.push("@${dir}${name}")
-            }
-        }
+        cands = matches
     } else {
         let (dir, base) = ed_split_path(prefix)
         for name in list_dir(dir) {
@@ -612,15 +621,10 @@ priv fn ed_trigger_completion(mut state: EditorState, mut sink: EditorSink, list
     if !prefix.starts_with("@") {
         return
     }
-    let paths: Vec<str> = if ed_git_query(trim_prefix(prefix, "@")) {
-        list_git()
-    } else {
-        Vec.new<str>()
-    }
-    let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
-    state.buf = res.buf
-    state.pos = res.pos
-    state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, res.cands)
+    let raw = trim_prefix(prefix, "@")
+    let paths: Vec<str> = if ed_git_query(raw) { list_git() } else { [] }
+    let (cands, _) = ed_mention_cands(raw, { d => ed_list_dir(d) }, paths)
+    state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, cands)
 }
 
 priv fn ed_default_command_names() -> Vec<str> {
