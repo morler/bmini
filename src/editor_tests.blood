@@ -467,6 +467,28 @@ test "editor TestReadLineTab" {
     }
 }
 
+test "editor auto completes @ without Tab" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let git_files: Vec<str> = ["src/editor.blood", "README.md"]
+        let toks = ed_test_tokens("@\r")
+        let sink = EditorSink {}
+        let at: u64 = 0
+        let cut: Vec<u32> = []
+        let res = read_line({ =>
+            if at < toks.len() {
+                let p = toks[at]
+                at += 1
+                p
+            } else {
+                EditorPoll.Eof
+            }
+        }, mut sink, "› ", "", Vec.new<str>(), 80, [], [], [], mut cut, { => git_files.clone() })
+        ed_test_expect_line(res, "@")
+        let out = sink.buf.to_str() ?? ""
+        assert out.contains(ed_dim("@src/editor.blood"))
+    }
+}
+
 // ============================================================================
 // Slash menu
 // ============================================================================

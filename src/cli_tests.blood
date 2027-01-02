@@ -729,3 +729,14 @@ test "run_cli continue session" {
         assert sessions[0].messages == 4u64
     }
 }
+
+test "local_http_provider_configured detects loopback HTTP" {
+    let env = cli_t_env("/home/u")?
+    provide { std.sys.MemFs, std.sys.Env.Fixed(move env) } {
+        assert !local_http_provider_configured()
+        cli_t_write("/home/u/.config/bmini/config", "[remote]\nurl=https://api.example/v1\nmodel=m\n")?
+        assert !local_http_provider_configured()
+        cli_t_write("/home/u/.config/bmini/config", "[basalt]\nurl=http://127.0.0.1:8009/v1\nmodel=m\n")?
+        assert local_http_provider_configured()
+    }
+}

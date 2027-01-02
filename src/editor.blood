@@ -589,6 +589,23 @@ priv fn ed_complete(buf: [u32], pos: u64, command_names: [str], arg_specs: [Edit
     ed_complete_with(buf, pos, command_names, arg_specs, { d => ed_list_dir(d) })
 }
 
+priv fn ed_show_completion_cands(prev_row: u64, mut sink: EditorSink, cands: [str]) -> u64 needs { std.sys.Stdio } {
+    if cands.len() == 0 {
+        return prev_row
+    }
+    let l = ""
+    if prev_row > 0 {
+        l.push("\x1b[${prev_row}A")
+    }
+    l.push("\r\x1b[J")
+    for c in cands {
+        l.push(ed_dim(c))
+        l.push("\n")
+    }
+    ed_sink_write(mut sink, l)
+    0
+}
+
 priv fn ed_default_command_names() -> Vec<str> {
     [
         "/model",
@@ -1172,19 +1189,7 @@ pub fn read_line(
                 let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
                 state.buf = res.buf
                 state.pos = res.pos
-                if res.cands.len() > 0 {
-                    let l = ""
-                    if state.prev_row > 0 {
-                        l.push("\x1b[${state.prev_row}A")
-                    }
-                    l.push("\r\x1b[J")
-                    for c in res.cands {
-                        l.push(ed_dim(c))
-                        l.push("\n")
-                    }
-                    ed_sink_write(mut sink, l)
-                    state.prev_row = 0
-                }
+                state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, res.cands)
             }
             state.from_hist = false
         } else if b == 0x0b {
@@ -1343,6 +1348,21 @@ pub fn read_line(
             state.buf = ed_insert_rune(state.buf, state.pos, r)
             state.pos += 1
             state.from_hist = false
+            if r == 64u32 {
+                let (start, _) = ed_word_bounds(state.buf, state.pos)
+                let prefix = ed_runes_range_to_str(state.buf, start, state.pos)
+                if prefix.starts_with("@") {
+                    let paths: Vec<str> = if ed_git_query(trim_prefix(prefix, "@")) {
+                        list_git()
+                    } else {
+                        Vec.new<str>()
+                    }
+                    let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
+                    state.buf = res.buf
+                    state.pos = res.pos
+                    state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, res.cands)
+                }
+            }
         }
         state.redraw(mut sink)
     }
