@@ -606,6 +606,23 @@ priv fn ed_show_completion_cands(prev_row: u64, mut sink: EditorSink, cands: [st
     0
 }
 
+priv fn ed_trigger_completion(mut state: EditorState, mut sink: EditorSink, list_git: () -> Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    let (start, _) = ed_word_bounds(state.buf, state.pos)
+    let prefix = ed_runes_range_to_str(state.buf, start, state.pos)
+    if !prefix.starts_with("@") {
+        return
+    }
+    let paths: Vec<str> = if ed_git_query(trim_prefix(prefix, "@")) {
+        list_git()
+    } else {
+        Vec.new<str>()
+    }
+    let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
+    state.buf = res.buf
+    state.pos = res.pos
+    state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, res.cands)
+}
+
 priv fn ed_default_command_names() -> Vec<str> {
     [
         "/model",
@@ -1135,6 +1152,7 @@ pub fn read_line(
                 state.buf = ed_replace_range(state.buf, from, state.pos, [])
                 state.pos = from
                 state.from_hist = false
+                ed_trigger_completion(mut state, mut sink, list_git)
             }
         } else if b == 0x15 || (b == 0x03 && state.buf.len() > 0) {
             if b == 0x15 && state.buf.len() > 0 {
@@ -1348,21 +1366,7 @@ pub fn read_line(
             state.buf = ed_insert_rune(state.buf, state.pos, r)
             state.pos += 1
             state.from_hist = false
-            if r == 64u32 {
-                let (start, _) = ed_word_bounds(state.buf, state.pos)
-                let prefix = ed_runes_range_to_str(state.buf, start, state.pos)
-                if prefix.starts_with("@") {
-                    let paths: Vec<str> = if ed_git_query(trim_prefix(prefix, "@")) {
-                        list_git()
-                    } else {
-                        Vec.new<str>()
-                    }
-                    let res = ed_complete_with(state.buf, state.pos, state.command_names, state.arg_specs, { d => ed_list_dir(d) }, paths)
-                    state.buf = res.buf
-                    state.pos = res.pos
-                    state.prev_row = ed_show_completion_cands(state.prev_row, mut sink, res.cands)
-                }
-            }
+            ed_trigger_completion(mut state, mut sink, list_git)
         }
         state.redraw(mut sink)
     }
