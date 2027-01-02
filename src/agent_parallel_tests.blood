@@ -189,6 +189,8 @@ priv fn parallel_test_stub() -> http.ClientStubConfig {
 
 test "independent agents overlap within the limit and return in call order" {
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
         std.sys.Process.Test, std.tasks.PoolTasks,
         http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(false),
@@ -213,6 +215,8 @@ test "independent agents overlap within the limit and return in call order" {
 
 test "independent agents route each profile without changing parent config" {
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
         std.sys.Process.Test, std.tasks.PoolTasks,
         http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(false),
@@ -241,6 +245,8 @@ test "independent agents route each profile without changing parent config" {
 test "independent profile failure does not cancel other calls" {
     let stub = http.ClientStubConfig.empty().with_default_reply(agent_t_text_reply("survivor", 3i64, 1i64))
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
         std.sys.Process.Test, std.tasks.PoolTasks, http.Client.Stub(move stub),
     } {
@@ -258,6 +264,8 @@ test "independent profile failure does not cancel other calls" {
 
 test "cancelling independent agents joins active requests and skips queued ones" {
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.sys.Clock.Live, std.sys.Random.Fixed, std.sys.Env.Test, std.sys.MemFs,
         std.sys.Process.Test, std.tasks.PoolTasks,
         http.Client.Stub(parallel_test_stub()), ParallelAgentObserveMem, ParallelAgentClient(true),

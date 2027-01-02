@@ -3,6 +3,7 @@
 import base64
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import select
@@ -31,8 +32,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Origin(Handler):
+    def do_POST(self):
+        self.server.posts.append(self.path)
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/redirect/chat/completions":
+            self.reply(307, Location="/unexpected")
+        else:
+            chunk = json.dumps({"choices": [{"delta": {"content": "Local model reply"}}]})
+            self.reply(200, f"data: {chunk}\n\ndata: [DONE]\n\n".encode(), Content_Type="text/event-stream")
+
     def do_GET(self):
-        if self.path == "/redirect":
+        if self.path == "/v1/models":
+            self.reply(200, b'{"data":[{"id":"fixture-model"}]}', Content_Type="application/json")
+        elif self.path == "/redirect":
             self.reply(302, Location="/final")
         elif self.path.startswith("/html/?q="):
             self.reply(200, b'<a class="result__a" href="https://example.test/">Local search result</a>'
@@ -144,15 +156,34 @@ def main(binary, tmp, stack):
     wrapper.chmod(0o700)
     trusted_path = str(trusted_bin) + os.pathsep + os.environ["PATH"]
 
-    def run(tool, arg, **overrides):
+    def run(tool, *args, **overrides):
         env = {"PATH": os.environ["PATH"], "HOME": str(tmp), "BMINI_NO_UPDATE_CHECK": "1"}
-        proc = subprocess.run([binary, tool, arg], env=env | overrides, cwd=tmp,
+        proc = subprocess.run([binary, tool, *args], env=env | overrides, cwd=tmp,
                               capture_output=True, timeout=35)
         wire = proc.stdout + proc.stderr
         assert b"proxy-secret" not in wire and proxy.auth.encode() not in wire
-        return proc.stdout.strip()
+        return (wire if tool.startswith("-") else proc.stdout).strip()
 
     assert b"RequestError.Insecure" in run("fetch", origin_url)
+
+    plain = stack.enter_context(server(Origin))
+    plain.posts = []
+    model_url = f"{origin_url}:{plain.server_port}"
+    bmini_config = tmp / ".config" / "bmini" / "config"
+    bmini_config.parent.mkdir(parents=True, exist_ok=True)
+    bmini_config.write_text(
+        f"BMINI_PROVIDER=remote\n[remote]\nurl={public_url}/v1\nkey=test\nmodel=stub\n"
+        f"[local]\nurl={model_url}/v1\nkey=test\nmodel=stub\n"
+        f"[redirect]\nurl={model_url}/redirect\nkey=test\nmodel=stub\n"
+    )
+    assert b"RequestError.Insecure" in run("fetch", model_url)
+    assert b"RequestError.Insecure" in run("fetch", model_url, BMINI_PROVIDER="local")
+    assert b"fixture-model" in run("-provider", "local", "-list-models")
+    assert b"Local model reply" in run("-p", "hello", BMINI_PROVIDER="local", HTTP_PROXY=proxy_url)
+    assert b"Local model reply" in run("-p", "hello", BMINI_BASE_URL=model_url + "/v1")
+    assert b"HTTP 307" in run("-p", "hello", BMINI_PROVIDER="redirect")
+    assert b"http is not allowed" in run("-p", "hello")
+    assert plain.posts == ["/v1/chat/completions"] * 2 + ["/redirect/chat/completions"]
     assert run("fetch", public_url, HTTP_PROXY=proxy_url) == b"proxy reply"
     assert proxy.seen[-1][0] == public_url + "/"
     assert run("fetch", public_url, http_proxy=proxy_url, HTTP_PROXY="http://127.0.0.1:1") == b"proxy reply"

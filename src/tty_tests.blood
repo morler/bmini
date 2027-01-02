@@ -141,6 +141,9 @@ test "tty TestSlashNamesComplete" {
 
 test "tty TestSlashEffortAndThink" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -216,6 +219,7 @@ test "tty TestBangCommand" {
 
 test "tty TestBangCommandInputHistory" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -272,6 +276,8 @@ test "tty TestBangCommandInterrupted" {
 
 test "tty TestSessionSavedAfterActions" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
         std.sys.Env.Test,
@@ -452,6 +458,7 @@ test "tty TestWatchCancelCollectsText" {
 
 test "tty TestInteractiveFirstRun" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -520,6 +527,7 @@ test "tty TestInteractiveFirstRun" {
 
 test "tty TestInteractiveBlockedModelCall" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -558,6 +566,7 @@ test "tty TestInteractiveBlockedModelCall" {
 
 test "tty TestInteractiveNoKeyDoesNotPreload" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -588,6 +597,7 @@ test "tty TestInteractiveNoKeyDoesNotPreload" {
 
 test "tty TestInteractivePreloadModels" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -651,6 +661,7 @@ test "tty TestReadLineMenuEnterShowsLabel" {
 
 test "tty interactive loop handles compact and quit" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -701,6 +712,7 @@ test "tty interactive loop handles compact and quit" {
 
 test "tty interactive step reload resets prompt cache" {
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,

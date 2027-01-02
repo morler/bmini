@@ -247,6 +247,7 @@ test "run_tool_cli maps args stdin and errors" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
         std.sys.Env.Fixed(move env),
@@ -323,6 +324,7 @@ test "run_cli version and help" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -363,6 +365,7 @@ test "run_cli update help" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -386,6 +389,7 @@ test "run_cli rejects flag errors" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -424,6 +428,7 @@ test "run_cli interactive requires tty" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -447,6 +452,7 @@ test "run_cli clinepass list models without key" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -470,6 +476,7 @@ test "run_cli openrouter list models without key" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -503,6 +510,7 @@ test "run_cli list models requires key for opencode" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -526,6 +534,7 @@ test "run_cli provider model one-shot" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -557,6 +566,7 @@ test "run_cli provider model one-shot" {
 test "run_cli streams one-shot JSONL only when requested" {
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs,
@@ -615,6 +625,7 @@ test "run_cli piped stdin prompt" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -644,6 +655,7 @@ test "run_cli tool mode read and errors" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -693,6 +705,7 @@ test "run_cli continue session" {
     let stub_cfg = http.ClientStubConfig.empty()
     let env = cli_t_env("/home/u")?
     provide {
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(move stub_cfg),
         std.sys.MemFs,
@@ -727,16 +740,5 @@ test "run_cli continue session" {
         let sessions = list_sessions()
         assert sessions.len() == 1u64
         assert sessions[0].messages == 4u64
-    }
-}
-
-test "local_http_provider_configured detects loopback HTTP" {
-    let env = cli_t_env("/home/u")?
-    provide { std.sys.MemFs, std.sys.Env.Fixed(move env) } {
-        assert !local_http_provider_configured()
-        cli_t_write("/home/u/.config/bmini/config", "[remote]\nurl=https://api.example/v1\nmodel=m\n")?
-        assert !local_http_provider_configured()
-        cli_t_write("/home/u/.config/bmini/config", "[basalt]\nurl=http://127.0.0.1:8009/v1\nmodel=m\n")?
-        assert local_http_provider_configured()
     }
 }

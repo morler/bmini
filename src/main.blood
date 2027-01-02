@@ -251,6 +251,9 @@ pub fn run_tool_cli(
     t: ToolDef,
     args: Vec<str>,
 ) -> Result<str, (u8, str)> needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -344,6 +347,10 @@ priv fn cli_list_models(
     cfg: Config,
     mut cache: Map<str, Vec<ModelInfo>>,
 ) -> Vec<ModelInfo> needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -388,6 +395,7 @@ priv fn run_interactive_entry(
     mut history: Vec<std.json.Value>,
     resume: bool,
 ) -> u8 needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -408,6 +416,7 @@ priv fn run_interactive_entry(
 // ============================================================================
 
 pub fn run_cli(args: Vec<str>) -> u8 needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -697,33 +706,9 @@ pub fn run_cli(args: Vec<str>) -> u8 needs {
     0u8
 }
 
-// local_http_provider_configured reports whether any configured provider uses loopback HTTP.
-priv fn local_http_provider_configured() -> bool needs { std.sys.Env, std.sys.Fs } {
-    let all = providers()
-    for i in 0..all.len() {
-        let p: Provider = all.get_cloned(i) ?? Provider {}
-        let u: str = p.url
-        if u.starts_with("http://127.0.0.1:") || u.starts_with("http://localhost:") || u.starts_with("http://localhost/") || u.starts_with("http://[::1]:") {
-            return true
-        }
-    }
-    false
-}
-
 pub fn main() -> u8 {
     // Keep the existing pure-Blood TLS backend in one scope for the CLI.
-    provide { tls.Unaudited, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, std.os.Libc } {
-        if local_http_provider_configured() {
-            let cfg = http.ClientReactorConfig.default()
-                .with_allow_http(true)
-                .with_allow_private_ips(true)
-            provide { http.Client.Reactor(cfg) } {
-                run_cli(std.os.args())
-            }
-        } else {
-            provide { http.Client.Live } {
-                run_cli(std.os.args())
-            }
-        }
+    provide { tls.Unaudited, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, std.os.Libc, http.Client.Live } {
+        run_cli(std.os.args())
     }
 }

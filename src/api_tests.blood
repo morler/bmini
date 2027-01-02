@@ -1,5 +1,20 @@
 namespace bmini
 
+priv layer ApiTestHost = {
+    std.sys.MemFs, std.sys.Net.Live, std.tasks.Tasks.Deterministic, std.sys.Poll.Test,
+    std.sys.Process.Test, std.sys.Random.Live, std.sys.Env.Empty, std.sys.Clock.Test,
+}
+
+test "model HTTP exception requires an exact loopback URL" {
+    assert api_loopback_http("http://127.0.0.1/v1/models")
+    assert api_loopback_http("http://[::1]:8000/v1/chat/completions")
+    assert api_loopback_http("http://localhost:8000/v1/chat/completions")
+    assert !api_loopback_http("https://127.0.0.1/v1/models")
+    assert !api_loopback_http("http://localhost.example.test/v1/models")
+    assert !api_loopback_http("http://127.0.0.1:8000@host.example.test/v1/models")
+    assert !api_loopback_http("http://192.0.2.1/v1/models")
+}
+
 priv fn api_test_repeat(s: str, n: u64) -> str {
     let out: str = ""
     for i in 0..n {
@@ -538,7 +553,7 @@ test "parse reasoning levels handles strings and objects" {
 
 test "thinking levels from models" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_get(
             "/models",
             200u16,
@@ -577,7 +592,7 @@ test "thinking levels from models" {
 
 test "list models extra fields headers and cache" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_get(
             "/models",
             200u16,
@@ -621,7 +636,7 @@ test "list models extra fields headers and cache" {
 
 test "list models plain list and empty key no auth header" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_get("/models", 200u16, "{\"data\":[{\"id\":\"m1\"},{\"id\":\"m2\"}]}")
         let cfg: Config = Config { base_url: "http://local.test" }
         let cache: Map<str, Vec<ModelInfo>> = Map.new()
@@ -641,7 +656,7 @@ test "list models plain list and empty key no auth header" {
 
 test "list models 401 error clips body and bad json fails" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         let body: str = api_test_repeat("x", 200u64)
         body.push("TAIL")
         http.ClientStubCtrl.on_get("/models", 401u16, body)
@@ -671,7 +686,7 @@ test "list models 401 error clips body and bad json fails" {
 
 test "list models codex visibility and client version query" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_get(
             "/models",
             200u16,
@@ -700,7 +715,7 @@ test "list models codex visibility and client version query" {
 
 test "list models clinepass 404 falls back to default catalog" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_get("/api/v1/models", 404u16, "not found")
         let cfg: Config = Config {
             provider: "clinepass",
@@ -804,7 +819,7 @@ test "apply provider headers honors grok version env override" {
 
 test "stream chat with tools sends auth header" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/chat/completions",
             200u16,
@@ -842,7 +857,7 @@ test "stream chat with tools sends auth header" {
 
 test "stream chat with tools streaming callbacks and chunked utf8" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty().with_chunk_size(1u64)
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/chat/completions",
             200u16,
@@ -872,7 +887,7 @@ test "stream chat with tools streaming callbacks and chunked utf8" {
 test "cancelled streaming body closes before the next event" {
     for provider in ["custom", "codex"] {
         let stub_cfg = http.ClientStubConfig.empty().with_chunk_size(1u64)
-        provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+        provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
             http.ClientStubCtrl.on_post("/chat/completions", 200u16,
                 "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"second\"}}]}\n\ndata: [DONE]\n\n")
             http.ClientStubCtrl.on_post("/responses", 200u16,
@@ -899,7 +914,7 @@ test "cancelled streaming body closes before the next event" {
 
 test "stream chat with tools codex responses path headers and body" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/responses",
             200u16,
@@ -938,7 +953,7 @@ test "stream chat with tools codex responses path headers and body" {
 
 test "stream 429 inference cap fails fast without retry" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/chat/completions",
             429u16,
@@ -967,7 +982,7 @@ test "stream 429 inference cap fails fast without retry" {
 
 test "stream retryable status retries then succeeds" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         // First route matches and fails 500; second identical route is not reached until first removed.
         http.ClientStubCtrl.on_post("/chat/completions", 500u16, "server error")
         let cfg: Config = Config {
@@ -995,7 +1010,7 @@ test "stream retryable status retries then succeeds" {
 
 test "complete chat uses chat completions and returns text and usage" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/chat/completions",
             200u16,
@@ -1023,7 +1038,7 @@ test "complete chat uses chat completions and returns text and usage" {
 
 test "complete chat codex responses path" {
     let stub_cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
-    provide { http.Client.Stub(move stub_cfg), std.sys.Env.Empty, std.sys.Clock.Test } {
+    provide { ApiTestHost, http.Client.Stub(move stub_cfg) } {
         http.ClientStubCtrl.on_post(
             "/responses",
             200u16,

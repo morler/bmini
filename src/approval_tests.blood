@@ -95,6 +95,9 @@ test "confirm propagates raw mode failure as a nonzero exit code" {
 
 test "confirmation gates writes, scripts and subagent tools before execution" {
     provide {
+        std.sys.Net.Live,
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Test, std.sys.Random.Fixed,
         std.sys.Clock.Test, std.sys.Process.Test,
@@ -108,12 +111,13 @@ test "confirmation gates writes, scripts and subagent tools before execution" {
         let args = r#"{"path":"/work/target","content":"new"}"#
         let write = Call { name: "write", args: args.clone() }
         let n = 0u64
+        let args_match = false
         let denied = run_call(mut app, mut mgr, write, CallFlags { allow_subagent: true, spill: true }, |c: Call| {
-            assert c.args == args
+            args_match = c.args == args
             n += 1
             .Deny
         })
-        assert n == 1 && denied.contains("not approved")
+        assert args_match && n == 1 && denied.contains("not approved")
         assert std.sys.Fs.read_text("/work/target")? == "original"
         let allowed = run_call(mut app, mut mgr, write, CallFlags { allow_subagent: true, spill: true }, |_| { .Allow })
         assert allowed.starts_with("wrote") && std.sys.Fs.read_text("/work/target")? == "new"
@@ -149,6 +153,8 @@ test "confirmation gates writes, scripts and subagent tools before execution" {
 
 test "cancelling approval does not write or send another request" {
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.os.Libc,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Test, std.sys.Random.Fixed, std.sys.Clock.Test,

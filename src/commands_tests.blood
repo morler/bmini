@@ -140,6 +140,9 @@ test "slash menu and completion" {
 
 test "slash model id completion and picker" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -191,6 +194,9 @@ test "slash model id completion and picker" {
 
 test "thinking command levels and picker" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -245,6 +251,9 @@ test "thinking command levels and picker" {
 
 test "thinking picker fetches levels and falls back on failure" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -278,6 +287,9 @@ test "thinking picker fetches levels and falls back on failure" {
         assert app.cfg.effort == "medium"
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -314,6 +326,9 @@ test "thinking picker fetches levels and falls back on failure" {
 
 test "model command clamps level and warns about env override" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -353,6 +368,9 @@ test "model command clamps level and warns about env override" {
 
 test "model picker switches providers and logs in" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -406,6 +424,9 @@ test "model picker switches providers and logs in" {
 
 test "model picker handles list failures and failed switch hint" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -442,6 +463,9 @@ test "model picker handles list failures and failed switch hint" {
         assert app.cfg.provider == "openai" && app.cfg.model == "gm"
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -484,6 +508,9 @@ test "model picker handles list failures and failed switch hint" {
 
 test "login provider picker and optional keys" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -527,6 +554,9 @@ test "login provider picker and optional keys" {
         assert reqs[reqs.len() - 1].headers.get("Authorization") == .Some("Bearer test-key")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -559,6 +589,9 @@ test "login provider picker and optional keys" {
         assert std.sys.Stdio.Capture.stderr_text()?.contains("the key was saved; /logout opencode removes it")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -591,6 +624,9 @@ test "login provider picker and optional keys" {
         assert !cmd_t_read_config()?.contains("key=")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -639,6 +675,9 @@ test "login provider picker and optional keys" {
 
 test "login custom provider validation and switch" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -682,6 +721,9 @@ test "login custom provider validation and switch" {
         assert app.cfg.key == "ck"
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -711,6 +753,9 @@ test "login custom provider validation and switch" {
 
 test "logout current key file and env fallback" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -745,6 +790,9 @@ test "logout current key file and env fallback" {
         assert !cmd_t_read_config()?.contains("key=stored")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -789,6 +837,9 @@ test "logout current key file and env fallback" {
 
 test "compact returns action and blocks without key" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -817,6 +868,9 @@ test "compact returns action and blocks without key" {
         }
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -847,6 +901,9 @@ test "compact returns action and blocks without key" {
 
 test "copy and export commands" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -885,6 +942,9 @@ test "copy and export commands" {
 
 test "reload config preserves session and updates settings" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -928,6 +988,9 @@ test "reload config preserves session and updates settings" {
 
 test "goal command validates and records its argument" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -954,6 +1017,9 @@ test "goal command validates and records its argument" {
 
 test "hotkeys help code reasoning and quit" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1048,6 +1114,9 @@ test "hotkeys help code reasoning and quit" {
 
 test "session status and settings picker" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1096,6 +1165,9 @@ test "session status and settings picker" {
 
 test "session new keeps old file and name" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1132,6 +1204,9 @@ test "session new keeps old file and name" {
         assert got.len() == 1 && session_content(got[0].clone()) == "new message"
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1158,6 +1233,9 @@ test "session new keeps old file and name" {
 
 test "session resume fork and clone" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1207,6 +1285,9 @@ test "session resume fork and clone" {
         assert out.contains("2 messages")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1243,6 +1324,9 @@ test "session resume fork and clone" {
         assert std.sys.Stdio.Capture.stderr_text()?.contains("no messages to fork")
     }
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1269,6 +1353,9 @@ test "session resume fork and clone" {
 
 test "session report unsaved" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1297,6 +1384,9 @@ test "session report unsaved" {
 
 test "first run setup prints welcome and opens login" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1344,6 +1434,9 @@ test "first run setup prints welcome and opens login" {
 
 test "skills list activate clear trust and prompt" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1419,6 +1512,9 @@ test "skills list activate clear trust and prompt" {
 
 test "undo command reports restored and removed files" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1453,6 +1549,9 @@ test "undo command reports restored and removed files" {
 
 test "prompt template expands to a plain prompt" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,
@@ -1497,6 +1596,9 @@ test "prompt template expands to a plain prompt" {
 
 test "prompt template blocks without key and honors project trust" {
     provide {
+        std.tasks.Tasks.Deterministic,
+        std.sys.Poll.Test,
+        std.sys.Process.Test,
         std.sys.MemFs,
         std.sys.Env.Test,
         std.sys.Random.Live,

@@ -599,6 +599,10 @@ priv fn cmd_apply_model(mut app: AppState, ref: str) -> bool needs {
 }
 
 priv fn cmd_fetch_models(mut app: AppState, c: Config) -> (Vec<ModelInfo>, Option<MiniError>) needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -655,6 +659,9 @@ priv fn cmd_model_note(m: ModelInfo) -> str {
 }
 
 priv fn cmd_model_pick(mut app: AppState, mut input: CmdInput, active_cfg: Config) -> bool needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -761,6 +768,9 @@ priv fn cmd_model(
     mut input: CmdInput,
     ref: str,
 ) -> () needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -782,6 +792,10 @@ priv fn cmd_thinking(
     mut input: CmdInput,
     level: str,
 ) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -848,6 +862,10 @@ priv fn cmd_thinking(
 // ============================================================================
 
 priv fn cmd_oauth_verify(mut app: AppState, p: Provider) needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -872,6 +890,10 @@ priv fn cmd_oauth_verify(mut app: AppState, p: Provider) needs {
 }
 
 priv fn cmd_login_save(mut app: AppState, p: Provider) -> bool needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -911,6 +933,9 @@ priv fn cmd_login_oauth(
     mut input: CmdInput,
     p: Provider,
 ) -> bool needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1014,6 +1039,9 @@ priv fn cmd_login_oauth(
 }
 
 priv fn cmd_make_current(mut app: AppState, mut input: CmdInput, p: Provider) needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1039,6 +1067,9 @@ priv fn cmd_login_provider(
     mut input: CmdInput,
     p0: Provider,
 ) -> bool needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1081,6 +1112,9 @@ priv fn cmd_login_provider(
 }
 
 priv fn cmd_login_custom(mut app: AppState, mut input: CmdInput) -> bool needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1133,6 +1167,9 @@ priv fn cmd_login(
     mut input: CmdInput,
     arg: str,
 ) -> () needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1321,6 +1358,9 @@ priv fn cmd_logout(
 // ============================================================================
 
 priv fn cmd_settings(mut app: AppState, mut input: CmdInput) -> () needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1776,6 +1816,9 @@ pub fn cmd_exec(
     mut history: Vec<std.json.Value>,
     line: str,
 ) -> CmdOutcome needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,
@@ -1916,6 +1959,9 @@ pub fn first_run_setup(
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,
 ) -> CmdOutcome needs {
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     std.sys.Env,
     std.sys.Fs,
     std.sys.Random,

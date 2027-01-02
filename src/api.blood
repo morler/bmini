@@ -729,11 +729,38 @@ priv fn api_read_all_body(mut body: http.BodyHandle, max_bytes: u64) -> Vec<u8> 
     out
 }
 
+priv fn api_loopback_http(url: str) -> bool {
+    let parsed = http.parse_url(url) ?? return false
+    parsed.scheme is http.Scheme.Http && (parsed.host == "127.0.0.1" || parsed.host == "[::1]" || parsed.host == "localhost")
+}
+
+// Resolve localhost locally without trusting the system resolver or hosts file.
+priv layer ModelLoopbackLookup: http.HostLookup {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        match host {
+            "localhost" => ["127.0.0.1", "::1"],
+            "127.0.0.1" => ["127.0.0.1"],
+            "[::1]" => ["::1"],
+            _ => fail http.FetchError.NoAddress { host: host.clone() },
+        }
+    }
+}
+
+// This reactor is installed only around model I/O. Its single-hop transport
+// does not follow redirects or consult HTTP proxy settings. Blood 0.0.30
+// also requires the reactor layer’s Fs and Process authority at each provide.
+priv fn api_loopback_config() -> http.ClientReactorConfig {
+    http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+}
+
 pub fn list_models(
     cfg: Config,
     account_id: str,
     mut cache: Map<str, Vec<ModelInfo>>,
-) -> Vec<ModelInfo> needs { http.Client, std.sys.Env } fails { MiniError } {
+) -> Vec<ModelInfo> needs {
+    http.Client, std.sys.Env, std.sys.Net, std.sys.Clock, std.tasks.Tasks,
+    std.sys.Poll, std.sys.Random, std.sys.Fs, std.sys.Process,
+} fails { MiniError } {
     let endpoint: str = cfg.base_url.clone()
     endpoint.push("/models")
     if cfg.provider == "codex" {
@@ -751,6 +778,19 @@ pub fn list_models(
     let req: http.ClientRequest = req1
         .with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 15_000, idle_ms: 15_000 })
 
+    if api_loopback_http(req.url) {
+        provide { ModelLoopbackLookup, tls.Disabled, std.sys.TlsRoots.Empty, http.Client.Reactor(api_loopback_config()) } {
+            return api_list_models_request(req, cfg, mut cache)?
+        }
+    }
+    api_list_models_request(req, cfg, mut cache)?
+}
+
+priv fn api_list_models_request(
+    req: http.ClientRequest,
+    cfg: Config,
+    mut cache: Map<str, Vec<ModelInfo>>,
+) -> Vec<ModelInfo> needs { http.Client } fails { MiniError } {
     let open_res: Result<http.OpenedResponse, http.ClientError> = try {
         .Ok(http.Client.open(req)?)
     } catch {
@@ -1505,7 +1545,10 @@ priv fn api_post_stream_attempt(
     on_reason: str -> (),
     cancelled: || -> bool,
     mut requests: i64,
-) -> ApiStreamAttempt needs { http.Client, std.sys.Env } fails { MiniError } {
+) -> ApiStreamAttempt needs {
+    http.Client, std.sys.Env, std.sys.Net, std.sys.Clock, std.tasks.Tasks,
+    std.sys.Poll, std.sys.Random, std.sys.Fs, std.sys.Process,
+} fails { MiniError } {
     let req0: http.ClientRequest = http.ClientRequest.post(endpoint)
     let req1: http.ClientRequest = apply_provider_headers(req0, cfg, cfg.key, account_id)?
     let req: http.ClientRequest = req1.with_json_body(body_text)
@@ -1519,6 +1562,21 @@ priv fn api_post_stream_attempt(
         fail MiniError.Cancelled
     }
     requests += 1
+    if api_loopback_http(req.url) {
+        provide { ModelLoopbackLookup, tls.Disabled, std.sys.TlsRoots.Empty, http.Client.Reactor(api_loopback_config()) } {
+            return api_stream_request(req, responses_wire, on_text, on_reason, cancelled)?
+        }
+    }
+    api_stream_request(req, responses_wire, on_text, on_reason, cancelled)?
+}
+
+priv fn api_stream_request(
+    req: http.ClientRequest,
+    responses_wire: bool,
+    on_text: str -> (),
+    on_reason: str -> (),
+    cancelled: || -> bool,
+) -> ApiStreamAttempt needs { http.Client } fails { MiniError } {
     let open_res: Result<http.OpenedResponse, http.ClientError> = try {
         .Ok(http.Client.open(req)?)
     } catch {
@@ -1572,7 +1630,7 @@ priv fn api_post_stream_at(
     on_reason: str -> (),
     cancelled: || -> bool,
     mut requests: i64,
-) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> StreamResult needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let attempt: u64 = 0
     loop {
         if cancelled() {
@@ -1613,7 +1671,7 @@ priv fn stream_chat_with_tools(
     tools: Vec<ToolDef>,
     on_text: str -> (),
     on_reason: str -> (),
-) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> StreamResult needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     stream_chat_cancelable(cfg, account_id, system_prompt, history, tools, on_text, on_reason, || -> bool { false })?
 }
 
@@ -1626,7 +1684,7 @@ priv fn stream_chat_cancelable(
     on_text: str -> (),
     on_reason: str -> (),
     cancelled: || -> bool,
-) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> StreamResult needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let requests: i64 = 0
     stream_chat_metered(cfg, account_id, system_prompt, history, tools, on_text, on_reason, cancelled, mut requests)?
 }
@@ -1641,7 +1699,7 @@ priv fn stream_chat_metered(
     on_reason: str -> (),
     cancelled: || -> bool,
     mut requests: i64,
-) -> StreamResult needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> StreamResult needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let msgs: Vec<std.json.Value> = messages_for(history, system_prompt)
     if cfg.provider == "codex" {
         let body: std.json.Value = responses_body(cfg, msgs, responses_tool_schemas_for(tools), "")
@@ -1663,7 +1721,7 @@ priv fn complete_chat_with_tools(
     account_id: str,
     msgs: Vec<std.json.Value>,
     tools: Vec<ToolDef>,
-) -> (str, Usage) needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> (str, Usage) needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let requests: i64 = 0
     complete_chat_metered(cfg, account_id, msgs, tools, mut requests)?
 }
@@ -1674,7 +1732,7 @@ priv fn complete_chat_metered(
     msgs: Vec<std.json.Value>,
     tools: Vec<ToolDef>,
     mut requests: i64,
-) -> (str, Usage) needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> (str, Usage) needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     let result: StreamResult = StreamResult { text: "", reason: "", reason_field: "", calls: [], usage: Usage {} }
     if cfg.provider == "codex" {
         let body: std.json.Value = responses_body(cfg, msgs, responses_tool_schemas_for(tools), "none")
@@ -1708,6 +1766,6 @@ priv fn complete_chat(
     cfg: Config,
     account_id: str,
     msgs: Vec<std.json.Value>,
-) -> (str, Usage) needs { http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
+) -> (str, Usage) needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env, std.sys.Clock } fails { MiniError } {
     complete_chat_with_tools(cfg, account_id, msgs, [])?
 }

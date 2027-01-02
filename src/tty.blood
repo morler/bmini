@@ -365,6 +365,9 @@ priv fn compact_and_save(
     mut sess: SessionState,
     mut history: Vec<std.json.Value>,
 ) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -384,6 +387,9 @@ pub fn compact_and_save_with(
     mut history: Vec<std.json.Value>,
     instructions: str,
 ) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -466,6 +472,8 @@ priv fn tty_run_agent_plain(
     mut history: Vec<std.json.Value>,
     goal: str = "",
 ) -> Option<MiniError> needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -687,6 +695,7 @@ priv fn tty_run_agent_watched(
     mut history: Vec<std.json.Value>,
     goal: str = "",
 ) -> (bool, str, Vec<str>, Option<MiniError>) needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -751,6 +760,7 @@ priv fn tty_run_agent_maybe_watched(
     live_watch: bool,
     goal: str = "",
 ) -> (bool, str, Vec<str>, Option<MiniError>) needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -780,6 +790,7 @@ priv fn tty_step_impl(
     live_watch: bool,
     queued: bool = false,
 ) -> TtyStep needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -940,6 +951,7 @@ priv fn interactive_step(
     live_watch: bool,
     queued: bool = false,
 ) -> TtyStep needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -978,6 +990,7 @@ pub fn interactive_loop_with(
     width: u64,
     live_watch: bool,
 ) -> () needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1057,7 +1070,7 @@ pub fn interactive_loop_with(
     }
 }
 
-priv fn tty_preload_models(mut app: AppState) needs { http.Client, std.sys.Env } {
+priv fn tty_preload_models(mut app: AppState) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.tasks.Tasks, std.sys.Poll, std.sys.Process, std.sys.Random, http.Client, std.sys.Env } {
     let cfg = app.cfg.clone()
     let cache = app.model_cache.clone()
     let ok = try {
@@ -1085,6 +1098,7 @@ priv fn interactive_entry_with(
     width: u64,
     live_watch: bool,
 ) -> () needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1211,6 +1225,7 @@ pub fn interactive_entry(
     mut history: Vec<std.json.Value>,
     resume: bool,
 ) -> u8 needs {
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,

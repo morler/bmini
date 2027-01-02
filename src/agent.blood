@@ -498,6 +498,9 @@ pub fn compact_with(
     mut history: Vec<std.json.Value>,
     instructions: str,
 ) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -581,6 +584,9 @@ pub fn compact_with(
 
 // compact summarizes the older prefix; on failure the history is unchanged.
 priv fn compact(mut app: AppState, mut history: Vec<std.json.Value>) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -634,6 +640,9 @@ priv fn run_subagent_core(
     parallel: bool,
     approve: Call -> ToolApproval from { approve },
 ) -> str needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -727,6 +736,9 @@ pub fn run_subagent(
     read_only: bool,
     approve: Call -> ToolApproval from { approve },
 ) -> str needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -763,6 +775,9 @@ pub fn tool_agent(
     args: std.json.Value,
     approve: Call -> ToolApproval from { approve },
 ) -> str needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -814,6 +829,9 @@ pub fn run_call(
     flags: CallFlags,
     approve: Call -> ToolApproval from { approve },
 ) -> str needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -956,6 +974,10 @@ priv fn agent_stream_step(
     goal_mode: bool,
     cancelled: || -> bool,
 ) -> AgentStreamOutcome needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
+    std.sys.Process,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1035,6 +1057,9 @@ priv fn agent_maybe_compact(
     mut history: Vec<std.json.Value>,
     mut tot: Usage,
 ) -> () needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1071,6 +1096,8 @@ priv fn agent_run_body(
     accept_followups: u64 -> () from { accept_followups },
     approve: Call -> ToolApproval from { approve },
 ) -> () needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1294,6 +1321,8 @@ priv fn agent_run_impl(
     accept_followups: u64 -> () from { accept_followups },
     approve: Call -> ToolApproval from { approve },
 ) -> () needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1337,6 +1366,8 @@ pub fn run_agent(
     mut mcp: McpManager,
     mut history: Vec<std.json.Value>,
 ) -> () needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1359,6 +1390,8 @@ pub fn run_agent_with_cancel(
     cancel: Option<std.tasks.CancelToken>,
     goal: str = "",
 ) -> () needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,
@@ -1383,6 +1416,8 @@ priv fn agent_run_watched(
     accept_followups: u64 -> () from { accept_followups },
     approve: Call -> ToolApproval from { approve },
 ) -> () needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client,
     std.sys.Env,
     std.sys.Fs,

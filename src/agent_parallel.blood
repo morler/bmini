@@ -43,6 +43,9 @@ priv fn independent_agent_batch(calls: Vec<Call>, base: Config) -> bool needs { 
 }
 
 priv fn independent_agent(env: std.sys.EnvMap, app: AppState, c: Call) -> IndependentAgentResult needs {
+    std.sys.Net,
+    std.tasks.Tasks,
+    std.sys.Poll,
     http.Client, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random,
 } {
     let args = std.json.Value.parse(c.args) ?? j_null()
@@ -78,6 +81,8 @@ priv fn independent_agent(env: std.sys.EnvMap, app: AppState, c: Call) -> Indepe
 }
 
 priv fn run_independent_agents(app: AppState, calls: Vec<Call>, cancel: Option<std.tasks.CancelToken>) -> Vec<IndependentAgentResult> needs {
+    std.sys.Net,
+    std.sys.Poll,
     http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks,
 } {
     let env = std.sys.Env.snapshot()

@@ -4,6 +4,8 @@ namespace bmini
 test "token baseline compares fixed prefix with synthetic extensions" {
     let env = agent_t_env("/home/baseline")?
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.os.Libc, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()),
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
         std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Tty.Live,
@@ -53,6 +55,8 @@ test "token baseline compares fixed prefix with synthetic extensions" {
 test "token baseline includes long tool history and summary" {
     let env = std.sys.EnvMap.from([("HOME", "/home/baseline"), ("BMINI_CONTEXT", "80")])?
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.os.Libc, std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
@@ -93,6 +97,8 @@ test "token baseline includes long tool history and summary" {
 test "token baseline counts parallel subagents once in parent usage" {
     let env = agent_t_env("/home/baseline-parallel")?
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.os.Libc, std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
@@ -165,6 +171,8 @@ test "token baseline counts parallel subagents once in parent usage" {
 test "token baseline retry attempts leave missing usage visible" {
     let env = agent_t_env("/home/baseline-retry")?
     provide {
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
         std.os.Libc, std.tasks.Tasks.Deterministic,
         http.Client.Stub(http.ClientStubConfig.empty()), AgentTSeqCtlMem, AgentTSeqClient,
         std.sys.MemFs, std.sys.Env.Fixed(move env), std.sys.Random.Fixed, std.sys.Clock.Test,
